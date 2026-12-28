@@ -1,0 +1,27 @@
+services:
+  victoriametrics-tsdb:
+    # WHAT THIS IS: A high-performance, cost-effective time-series database.
+    # WHY THIS TOOL: It handles millions of high-cardinality metrics while using a fraction of the RAM required by InfluxDB or Prometheus.
+    image: victoriametrics/victoria-metrics:${VICTORIAMETRICS_TSDB_VERSION}
+    container_name: victoriametrics-tsdb
+    restart: unless-stopped
+    ports:
+      # WHAT THIS DOES: Exposes the HTTP API and built-in vmui UI for querying metrics.
+      - "${VICTORIAMETRICS_TSDB_PORT}:8428"
+    command:
+      - "-storageDataPath=/victoria-metrics-data"
+      - "-retentionPeriod=${VICTORIAMETRICS_TSDB_RETENTION}"
+      - "-search.logSlowQueryDuration=5s"
+    volumes:
+      # WHAT THIS DOES: Persists the highly compressed TSDB files.
+      - ${EXTERNAL_DRIVE_PATH:-/tmp}/victoriametrics-tsdb-data:/victoria-metrics-data
+    networks:
+      shared-network:
+        aliases:
+          - active-tsdb
+
+networks:
+  shared-network:
+    name: ${NETWORK_NAME:-openclaw-network}
+    external: true
+

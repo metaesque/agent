@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "name": "agent",
+  "version": "0.1.0",
+  "tag_prefix": "agent-v",
+  "changelog": "agent/docs/CHANGELOG.md",
+  "lockstep_group": "",
+  "version_targets": [],
+  "style": {
+    "module_imports": true,
+    "option_1b": true
+  }
+}

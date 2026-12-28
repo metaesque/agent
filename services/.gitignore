@@ -1,0 +1,30 @@
+# Runtime singular->plural provider symlinks created by NodeOrchestrator.
+# Do NOT add /ci or /iam here: services/ci/ and services/iam/ are real tracked
+# provider-category directories (uids == uid), not symlinks.
+/acoustic-runner
+/browser
+/cache
+/collector
+/diffusion-runner
+/event
+/fetcher
+/forwarder
+/gateway
+/graphdb
+/ingress
+/logger
+/network
+/proxy
+/proxy-reverse
+/queue
+/reldb
+/runner
+/sandbox
+/searcher
+/secret
+/speech-runner
+/tracer
+/tsdb
+/vcs
+/vectordb
+/visualizer

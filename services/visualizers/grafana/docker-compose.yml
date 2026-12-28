@@ -1,0 +1,46 @@
+services:
+  grafana-init-visualizer:
+    # Short-lived init container setting UID 472 ownership on mounted Grafana volume.
+    image: alpine:3.19
+    container_name: grafana-init-visualizer
+    command: >
+      /bin/sh -c "mkdir -p /var/lib/grafana && chown -R 472:0 /var/lib/grafana"
+    volumes:
+      - ${EXTERNAL_DRIVE_PATH:-/tmp}/grafana-data:/var/lib/grafana
+    networks:
+      - shared-network
+
+  grafana-visualizer:
+    image: grafana/grafana:${GRAFANA_VERSION}
+    container_name: grafana-visualizer
+    restart: unless-stopped
+    depends_on:
+      grafana-init-visualizer:
+        condition: service_completed_successfully
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+    volumes:
+      - ${EXTERNAL_DRIVE_PATH:-/tmp}/grafana-data:/var/lib/grafana
+      - ${METACLAW_ROOT:-/home/operator/repo}/features/kasa/assets/visualizers/grafana/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/kasa_dashboards.yaml:ro
+      - ${METACLAW_ROOT:-/home/operator/repo}/features/kasa/assets/visualizers/grafana/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/kasa_datasources.yaml:ro
+      - ${METACLAW_ROOT:-/home/operator/repo}/features/kasa/assets/visualizers/grafana/dashboards/kasa:/etc/grafana/provisioning/dashboards/kasa:ro
+      - ${METACLAW_CONFIG:-/home/operator/config}/data/grafana/provisioning/custom:/etc/grafana/provisioning/dashboards/custom:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://127.0.0.1:3000/api/health | grep -Eq '\"database\"\\s*:\\s*\"ok\"' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      shared-network:
+        aliases:
+          - active-visualizer
+
+networks:
+  shared-network:
+    name: ${NETWORK_NAME:-openclaw-network}
+    external: true

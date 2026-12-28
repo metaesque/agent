@@ -1,0 +1,35 @@
+services:
+  telegraf-collector:
+    # Build custom local image caching Python venv, lm-sensors, and smartmontools.
+    build:
+      context: .
+      args:
+        TELEGRAF_VERSION: ${TELEGRAF_VERSION}
+    image: metaclaw-telegraf:${TELEGRAF_VERSION}
+    pull_policy: build
+    container_name: telegraf-collector
+    restart: unless-stopped
+    user: root
+    # Run as root so chroot GPU metrics and SMART ioctls succeed across Linux hosts.
+    entrypoint: ["telegraf", "--config", "/etc/telegraf/telegraf.conf", "--config-directory", "/etc/telegraf/telegraf.d"]
+    network_mode: "host"
+    privileged: true
+    environment:
+      - ACTIVE_TSDB_HOST=${ACTIVE_TSDB_HOST:-127.0.0.1}
+      - HOST_IDENTIFIER=${ACTIVE_COLLECTOR_HOST:-unknown}
+      - HOST_PROC=/hostfs/proc
+      - HOST_SYS=/hostfs/sys
+      - HOST_ETC=/hostfs/etc
+      - HOST_MOUNT_PREFIX=/hostfs
+      - METACLAW_CONFIG=/config
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /:/hostfs:ro
+      - /proc:/hostfs/proc:ro
+      - /sys:/hostfs/sys:ro
+      - /run/udev:/run/udev:ro
+      - /dev:/dev:ro
+      - ${METACLAW_ROOT:-/home/operator/repo}:/metaclaw:ro
+      - ${METACLAW_CONFIG:-/home/operator/config}:/config:ro
+      - ${METACLAW_ROOT:-/home/operator/repo}/features/kasa/assets/collectors/telegraf:/etc/telegraf/telegraf.d:ro

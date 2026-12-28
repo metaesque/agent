@@ -1,0 +1,9 @@
+{
+  "uid": "searcher",
+  "uids": "searchers",
+  "name": "Web Search API",
+  "names": "Web Search APIs",
+  "category": "Intelligence Execution",
+  "purpose": "Executes high-speed, lightweight HTTP searches to return structured snippets, URLs, and real-time knowledge.",
+  "plane": "execution"
+}

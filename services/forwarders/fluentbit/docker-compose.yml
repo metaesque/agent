@@ -1,0 +1,20 @@
+services:
+  fluentbit-forwarder:
+    # Lightweight C-based log processor streaming Docker and bare-metal logs to VictoriaLogs.
+    image: fluent/fluent-bit:${FLUENTBIT_VERSION}
+    container_name: fluentbit-forwarder
+    restart: unless-stopped
+    environment:
+      - HOST_IDENTIFIER=${ACTIVE_FORWARDER_HOST:-unknown}
+      - ACTIVE_LOGGER_HOST=${ACTIVE_LOGGER_HOST:-active-logger}
+    volumes:
+      - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ${METACLAW_ROOT:-/home/operator/repo}:/metaclaw:ro
+    networks:
+      - shared-network
+
+networks:
+  shared-network:
+    name: ${NETWORK_NAME:-openclaw-network}
+    external: true

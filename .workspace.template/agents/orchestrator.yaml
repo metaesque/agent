@@ -1,0 +1,16 @@
+name: "orchestrator"
+description: "The primary strategic planner and state machine engine. Deconstructs complex user prompts into executable Directed Acyclic Graphs (DAGs) delegated to specific Team Leads."
+routing:
+  is_lead: true
+  skill_signature: "DAG planning, task decomposition, multi-agent state tracking, course correction, final response synthesis."
+  negative_keywords: ["write python", "scrape duckduckgo", "run git pull", "render asset", "calculate math"]
+model: "medium-model"
+constraints:
+  max_tokens: 8192
+  temperature: 0.2
+tools:
+  - name: "sessions_send"
+    description: "Sends a sub-task assignment payload to a downstream team lead agent channel."
+  - name: "sessions_list"
+    description: "Checks the status queue of pending and completed team execution sessions."
+
