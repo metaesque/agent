@@ -37,7 +37,7 @@ class EnvInstantiator:
         secret_store: Optional[SecretStore] = None,
         environ: Optional[Mapping[str, str]] = None,
         input_fn: Optional[Callable[[str], str]] = None,
-        keep_legacy_json: bool = True,
+        keep_legacy_json: bool = False,
     ) -> None:
         """Bind agent root, SecretStore, environment mapping, and prompt seam."""
         self.environ: Mapping[str, str] = (
@@ -59,6 +59,20 @@ class EnvInstantiator:
         """Generate cryptographic alphanumeric token with optional prefix."""
         token = "".join(secrets.choice(cls.ALPHABET) for _ in range(int(length)))
         return f"{prefix}{token}"
+
+    def resolveEnvPath(
+        self, target_dir: Optional[str | Path] = None
+    ) -> Path:
+        """Return evacuated state/agent dotenv path for target_dir."""
+        resolved_dir = (
+            Path(target_dir).expanduser().resolve()
+            if target_dir is not None
+            else self.agent_root
+        )
+        state_dir = HostPaths.resolveTargetStateDir(
+            resolved_dir, agent_root=self.agent_root, environ=self.environ
+        )
+        return state_dir / ".env"
 
     def _computeDefault(
         self, target_dir: Path, identifier: str, explicit_default: Optional[str]
@@ -144,6 +158,43 @@ class EnvInstantiator:
                     (cfg_path / sub).mkdir(parents=True, exist_ok=True)
         return val
 
+    def _renderTemplateLine(
+        self,
+        raw_line: str,
+        resolved_dir: Path,
+        env_vars: Dict[str, Any],
+        skip_prompt: bool,
+        verbose: bool,
+    ) -> str:
+        """Render one template line from placeholders or seeded empty keys."""
+        match = self.PLACEHOLDER_RE.match(raw_line)
+        if match:
+            var_name = match.group("var_name").strip()
+            identifier = match.group("identifier")
+            explicit_def = match.group("default")
+            suffix = match.group("suffix")
+            comp = self._computeDefault(resolved_dir, identifier, explicit_def)
+            val = self._resolveValue(
+                var_name, identifier, comp, env_vars, skip_prompt=skip_prompt
+            )
+            rendered = f"{var_name}={val}{suffix}"
+            if verbose:
+                print(f"  {rendered}")
+            return rendered
+
+        stripped = raw_line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key_part, val_part = stripped.split("=", 1)
+            clean_key = key_part.strip()
+            if clean_key and val_part == "" and clean_key in env_vars:
+                seeded = str(env_vars.get(clean_key) or "")
+                if seeded and not seeded.startswith("change_me_to_"):
+                    rendered = f"{clean_key}={seeded}"
+                    if verbose:
+                        print(f"  {rendered}")
+                    return rendered
+        return raw_line
+
     def instantiateDir(
         self,
         target_dir: Optional[str | Path] = None,
@@ -151,20 +202,25 @@ class EnvInstantiator:
         verbose: bool = False,
         interactive: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """Render or tear down target_dir/.env from its .env.template file."""
+        """Render or tear down state/agent dotenv from target_dir/.env.template."""
         resolved_dir = (
             Path(target_dir).expanduser().resolve()
             if target_dir is not None
             else self.agent_root
         )
-        env_path = resolved_dir / ".env"
-        tmp_path = resolved_dir / ".env.tmp"
+        env_path = self.resolveEnvPath(resolved_dir)
+        tmp_path = env_path.parent / ".env.tmp"
+        leg_env = resolved_dir / ".env"
+        leg_tmp = resolved_dir / ".env.tmp"
         tpl_path = resolved_dir / ".env.template"
 
         if teardown:
-            removed = env_path.is_file() or tmp_path.is_file()
-            env_path.unlink(missing_ok=True)
-            tmp_path.unlink(missing_ok=True)
+            targets = [env_path, tmp_path]
+            if leg_env != env_path:
+                targets.extend([leg_env, leg_tmp])
+            removed = any(p.is_file() for p in targets)
+            for path_item in targets:
+                path_item.unlink(missing_ok=True)
             return {"dir": str(resolved_dir), "teardown": True, "removed": removed}
 
         if not tpl_path.is_file():
@@ -177,30 +233,21 @@ class EnvInstantiator:
         )
         env_vars = self.secret_store.loadScope(resolved_dir, migrate_legacy=True)
         before_vars = dict(env_vars)
-        out_lines: List[str] = []
-
         raw_tpl = platform.AtomicUtf8Io.readText(tpl_path)
-        for raw_line in raw_tpl.splitlines():
-            match = self.PLACEHOLDER_RE.match(raw_line)
-            if not match:
-                out_lines.append(raw_line)
-                continue
-            var_name = match.group("var_name").strip()
-            identifier = match.group("identifier")
-            explicit_def = match.group("default")
-            suffix = match.group("suffix")
-            comp = self._computeDefault(resolved_dir, identifier, explicit_def)
-            val = self._resolveValue(
-                var_name, identifier, comp, env_vars, skip_prompt=skip_prompt
+        out_lines = [
+            self._renderTemplateLine(
+                raw_line, resolved_dir, env_vars, skip_prompt, verbose
             )
-            rendered_line = f"{var_name}={val}{suffix}"
-            out_lines.append(rendered_line)
-            if verbose:
-                print(f"  {rendered_line}")
+            for raw_line in raw_tpl.splitlines()
+        ]
 
+        env_path.parent.mkdir(parents=True, exist_ok=True)
         platform.AtomicUtf8Io.writeTextAtomic(
             env_path, "\n".join(out_lines) + "\n", posix_mode=0o600
         )
+        if leg_env != env_path:
+            leg_env.unlink(missing_ok=True)
+            leg_tmp.unlink(missing_ok=True)
         if not skip_prompt and env_vars != before_vars:
             self.secret_store.saveScope(
                 resolved_dir,

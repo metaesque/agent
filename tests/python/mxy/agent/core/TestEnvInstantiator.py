@@ -45,10 +45,34 @@ class TestEnvInstantiator(unittest.TestCase):
         self.assertTrue(tok.startswith("sk-"))
         self.assertEqual(len(tok), 23)
 
-    def test_instantiateDir_defaults(self) -> None:
-        """Resolve root AUTO_PWD[../...] against METACLAW_PARENT without drift."""
+    def test_resolveEnvPath(self) -> None:
+        """Map root and provider dotenv outputs into METACLAW_PARENT/state/agent."""
         with tempfile.TemporaryDirectory() as td:
             parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            prov = agent_root / "services" / "proxies" / "litellm"
+            inst = core.EnvInstantiator(
+                agent_root=agent_root, secret_store=store, environ={}
+            )
+            self.assertEqual(
+                inst.resolveEnvPath(agent_root),
+                parent / "state" / "agent" / ".env",
+            )
+            self.assertEqual(
+                inst.resolveEnvPath(prov),
+                parent
+                / "state"
+                / "agent"
+                / "services"
+                / "proxies"
+                / "litellm"
+                / ".env",
+            )
+
+    def test_instantiateDir_defaults(self) -> None:
+        """Render root .env into state/agent and purge stale in-tree .env."""
+        with tempfile.TemporaryDirectory() as td:
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            (agent_root / ".env").write_text("STALE=1\n", encoding="utf-8")
             (agent_root / ".env.template").write_text(
                 "METACLAW_ROOT=change_me_to_AUTO_PWD\n"
                 "METACLAW_WORKSPACE=change_me_to_AUTO_PWD[../workspace]\n"
@@ -65,14 +89,17 @@ class TestEnvInstantiator(unittest.TestCase):
             )
             res = inst.instantiateDir(agent_root, interactive=True)
             self.assertFalse(res["skipped"])
-            body = (agent_root / ".env").read_text(encoding="utf-8")
+            state_env = parent / "state" / "agent" / ".env"
+            self.assertEqual(res["env_path"], str(state_env))
+            self.assertFalse((agent_root / ".env").exists())
+            body = state_env.read_text(encoding="utf-8")
             self.assertTrue(f"METACLAW_ROOT={agent_root}\n" in body)
             self.assertTrue(f"METACLAW_WORKSPACE={parent / 'workspace'}\n" in body)
             self.assertTrue(f"METACLAW_CONFIG={parent / 'config'}\n" in body)
             self.assertTrue(
                 f"EXTERNAL_DRIVE_PATH={parent / 'external' / 'metaclaw'}\n" in body
             )
-            mode = stat.S_IMODE((agent_root / ".env").stat().st_mode)
+            mode = stat.S_IMODE(state_env.stat().st_mode)
             self.assertEqual(mode, 0o600)
             self.assertFalse((agent_root / ".env.json").exists())
 
@@ -99,9 +126,9 @@ class TestEnvInstantiator(unittest.TestCase):
             )
 
     def test_instantiateDir_prompt(self) -> None:
-        """Capture interactive user input into isolated SecretStore."""
+        """Capture interactive input into SecretStore and state/agent/.env."""
         with tempfile.TemporaryDirectory() as td:
-            _parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
             prov = agent_root / "services" / "proxies" / "litellm"
             (prov / ".env.template").write_text(
                 "GEMINI_API_KEY=change_me_to_GEMINI_API_KEY[]\n"
@@ -120,25 +147,79 @@ class TestEnvInstantiator(unittest.TestCase):
             saved = store.loadScope(prov)
             self.assertEqual(saved["GEMINI_API_KEY"], "test-gem-key")
             self.assertTrue(str(saved["ACTIVE_PROXY_KEY"]).startswith("sk-"))
+            self.assertFalse((prov / ".env").exists())
+            self.assertTrue(
+                (
+                    parent
+                    / "state"
+                    / "agent"
+                    / "services"
+                    / "proxies"
+                    / "litellm"
+                    / ".env"
+                ).is_file()
+            )
+
+    def test_instantiateDir_seeded(self) -> None:
+        """Populate empty KEY= template overrides when seeded in SecretStore."""
+        with tempfile.TemporaryDirectory() as td:
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            ollama = agent_root / "services" / "runners" / "ollama"
+            ollama.mkdir(parents=True)
+            (ollama / ".env.template").write_text(
+                "OLLAMA_PORT=11434\n"
+                "OLLAMA_VULKAN=\n"
+                "ROCR_VISIBLE_DEVICES=\n",
+                encoding="utf-8",
+            )
+            store.saveScope(
+                ollama,
+                {
+                    "OLLAMA_PORT": "9999",
+                    "OLLAMA_VULKAN": "1",
+                    "ROCR_VISIBLE_DEVICES": "none",
+                },
+            )
+            inst = core.EnvInstantiator(
+                agent_root=agent_root, secret_store=store, environ={}
+            )
+            inst.instantiateDir(ollama, interactive=False)
+            state_env = (
+                parent
+                / "state"
+                / "agent"
+                / "services"
+                / "runners"
+                / "ollama"
+                / ".env"
+            )
+            rendered = state_env.read_text(encoding="utf-8")
+            self.assertTrue("OLLAMA_PORT=11434\n" in rendered)
+            self.assertTrue("OLLAMA_VULKAN=1\n" in rendered)
+            self.assertTrue("ROCR_VISIBLE_DEVICES=none\n" in rendered)
 
     def test_instantiateDir_teardown(self) -> None:
-        """Remove rendered .env while leaving isolated SecretStore intact."""
+        """Remove state and legacy .env files while leaving SecretStore intact."""
         with tempfile.TemporaryDirectory() as td:
-            _parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
-            (agent_root / ".env").write_text("A=1\n", encoding="utf-8")
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            state_env = parent / "state" / "agent" / ".env"
+            state_env.parent.mkdir(parents=True, exist_ok=True)
+            state_env.write_text("A=1\n", encoding="utf-8")
+            (agent_root / ".env").write_text("LEGACY=1\n", encoding="utf-8")
             store.saveScope(agent_root, {"A": "1"})
             inst = core.EnvInstantiator(
                 agent_root=agent_root, secret_store=store, environ={}
             )
             res = inst.instantiateDir(agent_root, teardown=True)
             self.assertTrue(res["removed"])
+            self.assertFalse(state_env.exists())
             self.assertFalse((agent_root / ".env").exists())
             self.assertEqual(store.loadScope(agent_root), {"A": "1"})
 
     def test_instantiateAll(self) -> None:
-        """Render root and active symlinked service .env files in one pass."""
+        """Render root and active symlinked service .env files under state/agent."""
         with tempfile.TemporaryDirectory() as td:
-            _parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
             (agent_root / ".env.template").write_text(
                 "NETWORK_NAME=openclaw-network\n", encoding="utf-8"
             )
@@ -156,8 +237,13 @@ class TestEnvInstantiator(unittest.TestCase):
             )
             summary = inst.instantiateAll()
             self.assertEqual(summary["count"], 2)
-            self.assertTrue((agent_root / ".env").is_file())
-            self.assertTrue((prov / ".env").is_file())
+            state_root = parent / "state" / "agent"
+            self.assertTrue((state_root / ".env").is_file())
+            self.assertTrue(
+                (state_root / "services" / "proxies" / "litellm" / ".env").is_file()
+            )
+            self.assertFalse((agent_root / ".env").exists())
+            self.assertFalse((prov / ".env").exists())
 
 
 if __name__ == "__main__":

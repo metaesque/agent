@@ -14,18 +14,51 @@ else
 endif
 export OPEN_CMD
 
-SERVICE_NAME ?= $(notdir $(patsubst %/,%,$(CURDIR)))
+SERVICE_SRC_DIR ?= $(CURDIR)
+SERVICE_NAME ?= $(notdir $(patsubst %/,%,$(SERVICE_SRC_DIR)))
 DOCKER_SHELL_CMD ?= sh
 export COMPOSE_PROJECT_NAME := $(SERVICE_NAME)
 
 SERVICES_DIR_ABS := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 FRAMEWORK_ROOT ?= $(abspath $(SERVICES_DIR_ABS)/..)
 PYTHON_BIN ?= $(abspath $(FRAMEWORK_ROOT)/bin/.venv/bin/python)
+SYS_PYTHON ?= $(if $(wildcard $(PYTHON_BIN)),$(PYTHON_BIN),python3)
+MXY_PY_PATH := $(FRAMEWORK_ROOT)/lib/python:$(abspath $(FRAMEWORK_ROOT)/..)/core/lib/python
 
-RECREATE_DEPS ?= $(wildcard docker-compose.yml) $(wildcard .env) $(FRAMEWORK_ROOT)/.env
+ifeq ($(strip $(AGENT_STATE_DIR)),)
+AGENT_STATE_DIR := $(shell PYTHONPATH="$(MXY_PY_PATH)" $(SYS_PYTHON) -c 'from mxy.agent import core; print(core.HostPaths.resolveAgentStateDir("$(FRAMEWORK_ROOT)"))' 2>/dev/null || echo "$(abspath $(FRAMEWORK_ROOT)/../../../../state/agent)")
+endif
+SERVICE_REL_DIR := $(patsubst $(FRAMEWORK_ROOT)/%,%,$(abspath $(SERVICE_SRC_DIR)))
+SERVICE_STATE_DIR := $(AGENT_STATE_DIR)/$(SERVICE_REL_DIR)
+SERVICE_ENV_FILE := $(SERVICE_STATE_DIR)/.env
+METAL_FILE := $(SERVICE_STATE_DIR)/.metal
+STATE_RECREATE_STAMP := $(SERVICE_STATE_DIR)/.state_recreate
+STATE_RESTART_STAMP := $(SERVICE_STATE_DIR)/.state_restart
+
+RELDB_TARGET := $(shell readlink "$(FRAMEWORK_ROOT)/services/reldb" 2>/dev/null || echo "reldbs/postgres")
+PROXY_TARGET := $(shell readlink "$(FRAMEWORK_ROOT)/services/proxy" 2>/dev/null || echo "proxies/litellm")
+GATEWAY_TARGET := $(shell readlink "$(FRAMEWORK_ROOT)/services/gateway" 2>/dev/null || echo "gateways/openclaw")
+RELDB_ENV_FILE := $(AGENT_STATE_DIR)/services/$(RELDB_TARGET)/.env
+PROXY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(PROXY_TARGET)/.env
+GATEWAY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(GATEWAY_TARGET)/.env
+
+-include $(AGENT_STATE_DIR)/.env
+-include $(AGENT_STATE_DIR)/.env.cluster
+-include $(RELDB_ENV_FILE)
+-include $(PROXY_ENV_FILE)
+-include $(GATEWAY_ENV_FILE)
+-include $(SERVICE_ENV_FILE)
+MESH_BIND_IP ?= 127.0.0.1
+export AGENT_STATE_DIR SERVICE_SRC_DIR SERVICE_STATE_DIR SERVICE_ENV_FILE METAL_FILE
+export RELDB_ENV_FILE PROXY_ENV_FILE GATEWAY_ENV_FILE MESH_BIND_IP
+export
+
+DOCKER_COMPOSE = docker compose --project-directory "$(SERVICE_SRC_DIR)" $(if $(wildcard $(SERVICE_ENV_FILE)),--env-file "$(SERVICE_ENV_FILE)",)
+
+RECREATE_DEPS ?= $(wildcard $(SERVICE_SRC_DIR)/docker-compose.yml) $(if $(wildcard $(SERVICE_SRC_DIR)/.env.template),$(SERVICE_ENV_FILE),) $(if $(wildcard $(FRAMEWORK_ROOT)/.env.template),$(AGENT_STATE_DIR)/.env,)
 RESTART_DEPS ?=
 
-.PHONY: up down pre-up post-up pre-down post-down verify_service clean-state clobber-data check-logs check-status post-check-status apply restart docs logs status shell wait-healthy
+.PHONY: up down pre-up post-up pre-down post-down verify_service clean-state clobber-data check-logs check-status post-check-status apply restart docs logs status shell wait-healthy .env .state_recreate .state_restart
 
 define h1_title
 	echo ""; \
@@ -46,118 +79,130 @@ define h3_title
 	echo "--"
 endef
 
-.env: .env.template
+$(AGENT_STATE_DIR)/.env: $(FRAMEWORK_ROOT)/.env.template
+	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(FRAMEWORK_ROOT)" $(if $(filter down clean-state clobber-data,$(MAKECMDGOALS)),--teardown)
+
+$(SERVICE_ENV_FILE): $(SERVICE_SRC_DIR)/.env.template
 	@echo "[$(SERVICE_NAME)] Validating environment configuration..."
-	$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py $(if $(filter down clean-state clobber-data,$(MAKECMDGOALS)),--teardown)
+	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(SERVICE_SRC_DIR)" $(if $(filter down clean-state clobber-data,$(MAKECMDGOALS)),--teardown)
+
+.env: $(if $(wildcard $(SERVICE_SRC_DIR)/.env.template),$(SERVICE_ENV_FILE),)
 
 ifeq ($(strip $(EXTERNAL_DRIVE_PATH)),)
-EXTERNAL_DRIVE_PATH := $(shell python3 -c 'import sys; sys.path[:0]=["$(FRAMEWORK_ROOT)/lib/python","$(FRAMEWORK_ROOT)/../core/lib/python"]; from mxy.agent import core; print(core.HostPaths.resolveExternalDir("$(FRAMEWORK_ROOT)"))' 2>/dev/null || echo "$(FRAMEWORK_ROOT)/external/metaclaw")
+EXTERNAL_DRIVE_PATH := $(shell PYTHONPATH="$(MXY_PY_PATH)" $(SYS_PYTHON) -c 'from mxy.agent import core; print(core.HostPaths.resolveExternalDir("$(FRAMEWORK_ROOT)"))' 2>/dev/null || echo "$(FRAMEWORK_ROOT)/external/metaclaw")
 endif
 export EXTERNAL_DRIVE_PATH
 
 docs::
-	@if [ -f index.md ]; then \
+	@if [ -f "$(SERVICE_SRC_DIR)/index.md" ]; then \
+		mkdir -p "$(SERVICE_STATE_DIR)"; \
 		echo "[$(SERVICE_NAME)] Compiling markdown documentation..."; \
-		$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/compile_md.py -i index.md --html; \
+		$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/compile_md.py -i "$(SERVICE_SRC_DIR)/index.md" --html -o "$(SERVICE_STATE_DIR)/index.html"; \
 	fi
 
 verify_service:
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping verification."; \
 		exit 0; \
 	fi
-	@if [ ! -f .metal ]; then \
-		if ! docker compose config --services 2>/dev/null | grep -qx "$(SERVICE_NAME)"; then \
+	@if [ ! -f "$(METAL_FILE)" ]; then \
+		if ! $(DOCKER_COMPOSE) config --services 2>/dev/null | grep -qx "$(SERVICE_NAME)"; then \
 			echo "FATAL: Service name in docker-compose.yml does not match SERVICE_NAME ($(SERVICE_NAME))"; \
 			exit 1; \
 		fi; \
 	fi
 
 up:: .env verify_service pre-up docs
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping 'up'."; \
 	else \
 		echo "[$(SERVICE_NAME)] Deploying containers..."; \
-		if [ -f .metal ]; then \
+		if [ -f "$(METAL_FILE)" ]; then \
 			echo "[$(SERVICE_NAME)] Bare-metal mode specified. Skipping Docker Compose..."; \
 		else \
-			docker compose up -d; \
+			$(DOCKER_COMPOSE) up -d; \
 		fi; \
 		$(MAKE) --no-print-directory post-up; \
 	fi
 
 down:: pre-down
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping 'down'."; \
 	else \
 		echo "[$(SERVICE_NAME)] Terminating services..."; \
-		if [ -f .metal ]; then \
+		if [ -f "$(METAL_FILE)" ]; then \
 			echo "[$(SERVICE_NAME)] Bare-metal mode. Skipping Docker Compose down..."; \
 		else \
-			docker compose down 2>/dev/null || true; \
+			$(DOCKER_COMPOSE) down 2>/dev/null || true; \
 		fi; \
 		$(MAKE) --no-print-directory post-down; \
 	fi
 
 logs::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented."; \
-	elif [ ! -f .metal ]; then \
+	elif [ ! -f "$(METAL_FILE)" ]; then \
 		docker logs -f $(SERVICE_NAME); \
 	fi
 
 status::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented."; \
-	elif [ ! -f .metal ]; then \
+	elif [ ! -f "$(METAL_FILE)" ]; then \
 		docker ps -f name=^/$(SERVICE_NAME)$$; \
 	fi
 
 shell::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented."; \
-	elif [ ! -f .metal ]; then \
+	elif [ ! -f "$(METAL_FILE)" ]; then \
 		docker exec -it $(SERVICE_NAME) $(DOCKER_SHELL_CMD); \
 	fi
 
-apply:: .state_recreate .state_restart
+apply:: $(STATE_RECREATE_STAMP) $(STATE_RESTART_STAMP)
 
 restart::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping restart."; \
 	else \
 		echo "[$(SERVICE_NAME)] Executing unconditional restart of process..."; \
-		if [ -f .metal ]; then \
+		if [ -f "$(METAL_FILE)" ]; then \
 			echo "[$(SERVICE_NAME)] Bare-metal deployment active. Skipping docker compose restart."; \
 		else \
-			docker compose restart $(SERVICE_NAME); \
+			$(DOCKER_COMPOSE) restart $(SERVICE_NAME); \
 		fi; \
 	fi
 
-.state_recreate: $(RECREATE_DEPS)
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+$(STATE_RECREATE_STAMP): $(RECREATE_DEPS)
+	@mkdir -p "$(SERVICE_STATE_DIR)"
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping recreate."; \
 	else \
+		$(MAKE) --no-print-directory pre-up; \
 		echo "[$(SERVICE_NAME)] Detected infrastructure changes. Executing binary swap..."; \
-		if [ -f .metal ]; then \
+		if [ -f "$(METAL_FILE)" ]; then \
 			echo "[$(SERVICE_NAME)] Bare-metal deployment active. Skipping docker compose up --force-recreate."; \
 		else \
-			docker compose up -d --force-recreate; \
+			$(DOCKER_COMPOSE) up -d --force-recreate; \
 		fi; \
 	fi
-	@touch .state_recreate
-	@touch .state_restart
+	@touch "$(STATE_RECREATE_STAMP)"
+	@touch "$(STATE_RESTART_STAMP)"
 
-.state_restart: $(RESTART_DEPS)
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+$(STATE_RESTART_STAMP): $(RESTART_DEPS)
+	@mkdir -p "$(SERVICE_STATE_DIR)"
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping restart."; \
 	else \
-		$(if $(RESTART_DEPS),echo "[$(SERVICE_NAME)] Configuration changes detected. Restarting process..."; if [ ! -f .metal ]; then docker compose restart $(SERVICE_NAME); fi,) \
+		$(if $(RESTART_DEPS),echo "[$(SERVICE_NAME)] Configuration changes detected. Restarting process..."; if [ ! -f "$(METAL_FILE)" ]; then $(DOCKER_COMPOSE) restart $(SERVICE_NAME); fi,) \
 	fi
-	@touch .state_restart
+	@touch "$(STATE_RESTART_STAMP)"
+
+.state_recreate: $(STATE_RECREATE_STAMP)
+.state_restart: $(STATE_RESTART_STAMP)
 
 check-logs::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping log scan."; \
 	else \
 		echo "[$(SERVICE_NAME)] Scanning logs for readiness signal..."; \
@@ -172,11 +217,11 @@ check-logs::
 	fi
 
 check-status::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping status check."; \
 	else \
 		$(call h3_title,"$(SERVICE_NAME) INTEGRITY VERIFICATION"); \
-		if [ ! -f .metal ]; then \
+		if [ ! -f "$(METAL_FILE)" ]; then \
 			STATUS=$$(docker inspect --format="{{.State.Status}}" $(SERVICE_NAME) 2>/dev/null || echo "MISSING"); \
 			if [ "$$STATUS" = "running" ]; then \
 				echo "Container State: $$STATUS"; \
@@ -184,19 +229,21 @@ check-status::
 				echo "FATAL: Container State: $$STATUS"; exit 1; \
 			fi; \
 		fi; \
-		$(MAKE) --no-print-directory post-check-status; \
+		mkdir -p "$(SERVICE_STATE_DIR)"; \
+		$(MAKE) --no-print-directory -C "$(SERVICE_STATE_DIR)" -f "$(SERVICE_SRC_DIR)/Makefile" FRAMEWORK_ROOT="$(FRAMEWORK_ROOT)" SERVICE_SRC_DIR="$(SERVICE_SRC_DIR)" post-check-status; \
 	fi
 
 clean-state::
 	@echo "[$(SERVICE_NAME)] Scrubbing ephemeral runtime state..."
+	@rm -f "$(SERVICE_ENV_FILE)" "$(SERVICE_STATE_DIR)/.up_stamp" "$(SERVICE_STATE_DIR)"/.state_* "$(SERVICE_STATE_DIR)/router.json" "$(SERVICE_STATE_DIR)/utterances-agents.yaml" "$(SERVICE_STATE_DIR)/verification.log" "$(SERVICE_STATE_DIR)/index.html" "$(METAL_FILE)"
 	@rm -f .env .up_stamp .state_* router.json verification.log index.html .metal
 
 wait-healthy::
-	@if [ ! -f .metal ] && [ ! -f docker-compose.yml ]; then \
+	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping health wait."; \
 	else \
 		echo "[$(SERVICE_NAME)] Awaiting healthy state..."; \
-		if [ ! -f .metal ]; then \
+		if [ ! -f "$(METAL_FILE)" ]; then \
 			attempt=1; \
 			while [ $$attempt -le 30 ]; do \
 				STATUS=$$(docker inspect --format="{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}" $(SERVICE_NAME) 2>/dev/null || echo "missing"); \

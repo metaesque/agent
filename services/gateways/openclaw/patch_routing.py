@@ -1,401 +1,493 @@
+#!/usr/bin/env python3
+"""Zero-CWD OpenClaw config, plugin, and semantic utterance state patcher."""
+
+import argparse
 import json
 import os
-import sys
-import glob
-import yaml
+from pathlib import Path
 import subprocess
-import shutil
+import sys
+from typing import Any, Dict, List, Mapping, MutableMapping, Optional, Sequence
+import yaml
 
-# Load local .env to fetch parameterized container paths
-env_path = '.env'
-if os.path.exists(env_path):
-  with open(env_path, 'r') as f:
-    pass
+_SERVICE_DIR = Path(__file__).resolve().parent
+_AGENT_ROOT = _SERVICE_DIR.parents[2]
+for _py_dir in (
+    _AGENT_ROOT / "lib" / "python",
+    _AGENT_ROOT.parent / "core" / "lib" / "python",
+):
+    if _py_dir.is_dir() and str(_py_dir) not in sys.path:
+        sys.path.insert(0, str(_py_dir))
 
-CONFIG_PATH = 'config/openclaw.json'
-JS_CONFIG_PATH = 'config/openclaw.config.js'
+from mxy.agent import core  # HostPaths, SecretStore  # noqa: E402
 
-# Ensure the directory exists to prevent FileNotFoundError if OpenClaw hasn't natively flushed its config yet
-os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-
-port = os.environ.get('OPENCLAW_PORT', '18789')
-# Retrieve the exact proxy key injected by the orchestrator
-proxy_key = os.environ.get('ACTIVE_PROXY_KEY', 'metaclaw_secure_bypass_token')
-
-# Find the workspace dir
-workspace_dir = os.environ.get('METACLAW_WORKSPACE')
-
-if not workspace_dir:
-  workspace_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'workspace'))
-else:
-  workspace_dir = os.path.expanduser(workspace_dir)
-
-# ==============================================================================
-# NATIVE WORKSPACE PLUGIN GENERATION (Auto-Discovered by OpenClaw)
-# ==============================================================================
-
-if os.path.exists(JS_CONFIG_PATH):
-    os.remove(JS_CONFIG_PATH)
-
-profile_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'profile.json'))
-routing_strategy = "lexical_predictive"
-semantic_granularity = "flat"
-if os.path.exists(profile_path):
-    with open(profile_path, 'r') as f:
-        profile_data = json.load(f)
-        # Handle fallback for the new semantic_predictive string
-        raw_strategy = profile_data.get('routing_strategy', 'lexical_predictive')
-        routing_strategy = "lexical_predictive" if raw_strategy == "semantic_predictive" else raw_strategy
-        semantic_granularity = profile_data.get('semantic_granularity', 'flat')
-
-plugin_dir = os.path.join(workspace_dir, '.openclaw', 'extensions', 'metaclaw-routing')
-
-module_path = os.path.join('modules', 'routing', f'{routing_strategy}.js')
-if os.path.exists(module_path):
-    os.makedirs(plugin_dir, exist_ok=True)
-
-    manifest = {
-        "id": "metaclaw-routing",
-        "name": "MetaClaw Routing Hook",
-        "description": "Lexical and Predictive LLM routing.",
-        "configSchema": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {}
-        }
+HANDLED_YAML_KEYS = frozenset(
+    {
+        "name",
+        "description",
+        "default",
+        "model",
+        "tools",
+        "constraints",
+        "routing",
+        "system_prompt",
+        "tests",
     }
-    with open(os.path.join(plugin_dir, 'openclaw.plugin.json'), 'w') as f:
-        json.dump(manifest, f, indent=2)
-
-    with open(module_path, 'r') as f_in, open(os.path.join(plugin_dir, 'index.ts'), 'w') as f_out:
-        f_out.write(f_in.read())
-
-    print(f"SUCCESS: Provisioned Native Workspace Plugin '{routing_strategy}' in {plugin_dir}.")
+)
 
 
-# ==============================================================================
-# JSON CONFIGURATION INJECTION (Non-Destructive Merge)
-# ==============================================================================
+def buildParser() -> argparse.ArgumentParser:
+    """Build zero-CWD CLI parser for OpenClaw gateway state patching."""
+    parser = argparse.ArgumentParser(
+        description="Patch evacuated OpenClaw config, plugins, and utterances."
+    )
+    parser.add_argument(
+        "--config-dir",
+        default=None,
+        help="Optional explicit override for OpenClaw config directory.",
+    )
+    return parser
 
-data = {}
-if os.path.exists(CONFIG_PATH):
-  try:
-    with open(CONFIG_PATH, 'r') as f:
-      data = json.load(f)
-  except json.JSONDecodeError:
-    pass
 
-def setdefault_path(d, path_keys):
-    current = d
+def setdefaultPath(
+    root: MutableMapping[str, Any], path_keys: Sequence[str]
+) -> MutableMapping[str, Any]:
+    """Traverse or create nested dictionary keys and return leaf mapping."""
+    cur: MutableMapping[str, Any] = root
     for key in path_keys:
-        current = current.setdefault(key, {})
-    return current
+        nxt = cur.get(key)
+        if not isinstance(nxt, MutableMapping):
+            nxt = {}
+            cur[key] = nxt
+        cur = nxt
+    return cur
 
-gw = setdefault_path(data, ['gateway'])
-gw['mode'] = 'local'
 
-# Disable experimental Lean Mode to prevent OpenClaw from hiding tools behind 'tool_search'
-experimental = setdefault_path(data, ['agents', 'defaults', 'experimental'])
-experimental['localModelLean'] = False
-
-# ==============================================================================
-# METACLAW ADMIN SECURITY GATE
-# ==============================================================================
-# WHAT THIS DOES: Conditionally enables the /v1/chat/completions endpoint on OpenClaw.
-# WHY THIS EXISTS: We utilize this endpoint to test prompt-to-model resolution
-# via bin/openclaw_test.py. However, exposing a generic OpenAI-compatible interface
-# on the Gateway expands the attack surface, allowing potential headless script
-# abuse if the token leaks. To protect non-technical users, this is strictly
-# gated behind an administrative .env flag and defaults to disabled.
-
-enable_dev_apis = os.environ.get('METACLAW_ADMIN', 'false').lower() == 'true'
-
-http_cfg = setdefault_path(data, ['gateway', 'http'])
-endpoints_cfg = setdefault_path(http_cfg, ['endpoints'])
-chat_comp_cfg = setdefault_path(endpoints_cfg, ['chatCompletions'])
-
-if enable_dev_apis:
-    chat_comp_cfg['enabled'] = True
-    print("WARNING: Developer APIs (chatCompletions) actively enabled via METACLAW_ADMIN.")
-else:
-    chat_comp_cfg['enabled'] = False
-    print("SECURE: Developer APIs (chatCompletions) disabled to minimize attack surface.")
-
-cui = setdefault_path(data, ['gateway', 'controlUi'])
-cui['allowInsecureAuth'] = True
-
-allowed_origins = set(cui.get('allowedOrigins', []))
-allowed_origins.add(f"http://127.0.0.1:{port}")
-allowed_origins.add(f"http://localhost:{port}")
-
-try:
-    ts_status = subprocess.run(['tailscale', 'status', '--json'], capture_output=True, text=True, check=True)
-    ts_data = json.loads(ts_status.stdout)
-    for ip in ts_data.get('Self', {}).get('TailscaleIPs', []):
-        allowed_origins.add(f"http://{ip}:{port}")
-    dns_name = ts_data.get('Self', {}).get('DNSName', '')
-    if dns_name:
-        dns_name = dns_name.rstrip('.')
-        allowed_origins.add(f"https://{dns_name}")
-except Exception:
-    pass
-
-cui['allowedOrigins'] = list(allowed_origins)
-
-auth = setdefault_path(data, ['gateway', 'auth'])
-auth['token'] = proxy_key
-
-# Fix cross-agent delegation visibility error
-if 'tools' in data.get('gateway', {}):
-    del data['gateway']['tools']
-
-tools_cfg = setdefault_path(data, ['tools'])
-sessions_cfg = setdefault_path(tools_cfg, ['sessions'])
-sessions_cfg['visibility'] = 'all'
-
-# Restore legacy config required by OpenClaw 2026.6.8 for agent-to-agent delegaton
-agent_to_agent_cfg = setdefault_path(tools_cfg, ['agentToAgent'])
-agent_to_agent_cfg['enabled'] = True
-
-# Enable strict loop detection to prevent local models from burning budget if they fail to generate EOS tokens
-loop_detection_cfg = setdefault_path(tools_cfg, ['loopDetection'])
-loop_detection_cfg['enabled'] = True
-
-# ==============================================================================
-# SEARCH PLUGIN INJECTION
-# ==============================================================================
-plugins = setdefault_path(data, ['plugins'])
-plugins['enabled'] = True
-
-allow = plugins.get('allow', [])
-if "metaclaw-routing" not in allow:
-    allow.append("metaclaw-routing")
-if "searxng" not in allow:
-    allow.append("searxng")
-plugins['allow'] = allow
-
-entries = setdefault_path(plugins, ['entries'])
-mc_routing = setdefault_path(entries, ['metaclaw-routing'])
-mc_routing['enabled'] = True
-hooks = setdefault_path(mc_routing, ['hooks'])
-hooks['allowConversationAccess'] = True
-
-# Enable the SearXNG plugin using the active-searcher Docker alias
-searxng = setdefault_path(entries, ['searxng'])
-searxng['enabled'] = True
-searxng_config = setdefault_path(searxng, ['config', 'webSearch'])
-searxng_config['baseUrl'] = f"http://{os.environ.get('ACTIVE_SEARCHER_HOST', 'active-searcher')}:9003"
-
-# Wire the built-in web_search tool to the configured searxng provider
-web_tools = setdefault_path(data, ['tools', 'web', 'search'])
-web_tools['provider'] = 'searxng'
-
-# ==============================================================================
-# PROXY ROUTING INTEGRATION
-# ==============================================================================
-
-openai_prov = setdefault_path(data, ['models', 'providers', 'openai'])
-openai_prov['baseUrl'] = "http://active-proxy:4000/v1"
-openai_prov['apiKey'] = proxy_key
-# Increase the provider timeout to 600s to gracefully accommodate massive local LLM cold-starts
-openai_prov['timeoutSeconds'] = 600
-
-litellm_prov = setdefault_path(data, ['models', 'providers', 'litellm'])
-litellm_prov['baseUrl'] = "http://active-proxy:4000/v1"
-litellm_prov['apiKey'] = proxy_key
-litellm_prov['timeoutSeconds'] = 600
-
-defaults = setdefault_path(data, ['agents', 'defaults'])
-defaults['model'] = "openai/medium-model"
-
-agents = setdefault_path(data, ['agents'])
-existing_list = agents.get('list', [])
-
-search_path = os.path.join(workspace_dir, 'agents', '**', '*.yaml')
-yaml_files = glob.glob(search_path, recursive=True)
-yaml_files = [f for f in yaml_files if not f.endswith('.template')]
-
-yaml_has_default = False
-yaml_ids = set()
-yaml_entries = []
-routing_meta = {}
-
-for yf in yaml_files:
-  try:
-    with open(yf, 'r', encoding='utf-8') as f:
-      agent_data = yaml.safe_load(f)
-
-      rel_path = os.path.relpath(yf, os.path.join(workspace_dir, 'agents'))
-      parts = rel_path.replace('\\', '/').split('/')
-      name = os.path.splitext(parts[-1])[0]
-
-      if len(parts) > 1:
-          team_path = "/".join(parts[:-1])
-          team_id = "_".join(parts[:-1])
-          agent_id = f"{team_id}_{name}"
-          agent_workspace_path = f"~/.openclaw/workspace/agents/{team_path}/{name}"
-          abs_agent_workspace = os.path.join(workspace_dir, 'agents', team_path, name)
-      else:
-          agent_id = name
-          agent_workspace_path = f"~/.openclaw/workspace/agents/{name}"
-          abs_agent_workspace = os.path.join(workspace_dir, 'agents', name)
-
-      yaml_ids.add(agent_id)
-      os.makedirs(abs_agent_workspace, exist_ok=True)
-
-      entry = {
-          "id": agent_id,
-          "workspace": agent_workspace_path
-      }
-
-      if agent_data.get('default') is True:
-          entry['default'] = True
-          yaml_has_default = True
-
-      if agent_data.get('model'):
-          model_name = agent_data.get('model')
-          # Prepend the required openai/ prefix to silence warnings in OpenClaw
-          if '/' not in model_name:
-              model_name = f"openai/{model_name}"
-          entry['model'] = model_name
-
-      yaml_constraints = agent_data.get('constraints', {})
-      entry['params'] = {}
-      # Explicitly disable thinking modality to prevent LLMs flushing internal tags and breaking JSON interception
-      entry['params']['thinking'] = False
-      # Explicitly disable streaming so LiteLLM interceptor hook fires successfully
-      entry['params']['stream'] = False
-      if yaml_constraints:
-          if 'max_tokens' in yaml_constraints:
-              entry['params']['maxTokens'] = yaml_constraints['max_tokens']
-          if 'temperature' in yaml_constraints:
-              entry['params']['temperature'] = yaml_constraints['temperature']
-
-      yaml_tools = agent_data.get('tools', [])
-      allowed_tools = []
-      if yaml_tools:
-          for t in yaml_tools:
-              if isinstance(t, str):
-                  allowed_tools.append(t)
-              elif isinstance(t, dict) and 'name' in t:
-                  allowed_tools.append(t['name'])
-
-      # Inject profile: "coding" to ensure session orchestration tools are available
-      entry['tools'] = {"profile": "coding"}
-      if allowed_tools:
-          entry['tools']['allow'] = allowed_tools
-
-      # EXPLICIT DENY: Strip the hallucination-prone sessions_spawn tool entirely from the view of the LLM.
-      # By mathematically blinding the model to this tool, it is forced to use sessions_send for delegation.
-      if "sessions_send" in allowed_tools:
-          entry['tools']['deny'] = ["sessions_spawn"]
-
-      yaml_entries.append(entry)
-
-      # Extract routing metadata (including is_lead) for the JS plugin
-      yaml_routing = agent_data.get('routing')
-      if yaml_routing:
-          routing_meta[agent_id] = yaml_routing
-
-      handled_keys = {'name', 'description', 'default', 'model', 'tools', 'constraints', 'routing', 'system_prompt', 'tests'}
-      unhandled = set(agent_data.keys()) - handled_keys
-      if unhandled:
-          with open(yf, 'r', encoding='utf-8') as f_lines:
-              lines = f_lines.readlines()
-              for k in unhandled:
-                  for i, line in enumerate(lines, 1):
-                      if line.strip().startswith(k + ':'):
-                          print(f"[Warning] {os.path.basename(yf)}:{i} - Unhandled key '{k}' will be ignored by OpenClaw.")
-                      break
-
-  except Exception as e:
-    print(f"Warning: Could not process {yf}: {e}")
-
-new_list = []
-existing_has_default = False
-for agent in existing_list:
-    if 'id' in agent and agent['id'] in yaml_ids:
-        continue
-    if agent.get('default') is True:
-        existing_has_default = True
-    new_list.append(agent)
-
-if not yaml_has_default and not existing_has_default:
-    made_default = False
-    for entry in yaml_entries:
-        if entry['id'] == 'orchestrator_lead':
-            entry['default'] = True
-            made_default = True
-            break
-    if not made_default:
-        if len(yaml_entries) > 0:
-            yaml_entries[0]['default'] = True
-        else:
-            new_list.append({"id": "main", "default": True})
-
-new_list.extend(yaml_entries)
-agents['list'] = new_list
-
-if os.path.exists(plugin_dir):
-    routing_meta_path = os.path.join(plugin_dir, 'routing_meta.json')
-    with open(routing_meta_path, 'w', encoding='utf-8') as f:
-        json.dump(routing_meta, f, indent=2)
-    print(f"SUCCESS: Generated routing_meta.json for {len(routing_meta)} agents.")
-
-# ==============================================================================
-# SEMANTIC ROUTING UTTERANCES GENERATION
-# ==============================================================================
-utterances_agents = {}
-for agent_id, meta in routing_meta.items():
-    sig = meta.get('skill_signature')
-    is_lead = meta.get('is_lead', False)
-    if sig:
-        # Respect the user's semantic granularity choice
-        if semantic_granularity == 'hierarchical' and not is_lead:
+def _readDotenv(env_file: Path, env_map: Dict[str, str]) -> None:
+    """Populate unset keys in env_map from a simple KEY=VALUE dotenv file."""
+    if not env_file.is_file():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
             continue
-        utterances_agents[agent_id] = [sig]
+        key, val = line.split("=", 1)
+        clean_k = key.strip()
+        if clean_k and clean_k not in env_map:
+            env_map[clean_k] = val.strip().strip("\"'")
 
-litellm_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'proxies', 'litellm'))
-utterances_path = os.path.join(litellm_dir, 'utterances-agents.yaml')
 
-if os.path.exists(litellm_dir):
-    with open(utterances_path, 'w', encoding='utf-8') as f:
-        yaml.dump(utterances_agents, f, default_flow_style=False)
-    print(f"SUCCESS: Auto-generated {utterances_path} containing {len(utterances_agents)} semantic skill signatures.")
+def loadRuntimeSettings(agent_root: Path) -> Dict[str, str]:
+    """Merge process environment, evacuated state dotenvs, and SecretStore."""
+    merged: Dict[str, str] = dict(os.environ)
+    state_root = core.HostPaths.resolveAgentStateDir(agent_root, environ=merged)
+    gw_src = agent_root / "services" / "gateways" / "openclaw"
+    prx_src = agent_root / "services" / "proxies" / "litellm"
+    srch_src = agent_root / "services" / "searchers" / "searxng"
 
-if 'plugins' in data:
-    if 'load' in data['plugins']:
-        if 'paths' in data['plugins']['load']:
-            paths = data['plugins']['load']['paths']
-            if '/root/.openclaw/openclaw.config.js' in paths:
-                paths.remove('/root/.openclaw/openclaw.config.js')
-                data['plugins']['load']['paths'] = paths
-            if os.path.join(os.environ.get('OPENCLAW_INTERNAL_HOME', '/home' + '/node'), '.openclaw', 'openclaw.config.js') in paths:
-                paths.remove(os.path.join(os.environ.get('OPENCLAW_INTERNAL_HOME', '/home' + '/node'), '.openclaw', 'openclaw.config.js'))
-                data['plugins']['load']['paths'] = paths
-        if not data['plugins']['load'].get('paths'):
-            del data['plugins']['load']
-    if 'entries' in data['plugins'] and 'metaclaw-routing' in data['plugins']['entries']:
-        del data['plugins']['entries']['metaclaw-routing']
-        if not data['plugins']['entries']:
-            del data['plugins']['entries']
+    for dotenv in (
+        state_root / "services" / "gateways" / "openclaw" / ".env",
+        state_root / "services" / "proxies" / "litellm" / ".env",
+        state_root / "services" / "searchers" / "searxng" / ".env",
+        state_root / ".env",
+        state_root / ".env.cluster",
+        gw_src / ".env",
+        prx_src / ".env",
+        agent_root / ".env",
+        agent_root / ".env.cluster",
+    ):
+        _readDotenv(dotenv, merged)
 
-for agent in agents['list']:
-    if 'fromFile' in agent:
-        del agent['fromFile']
+    store = core.SecretStore(agent_root=agent_root, environ=merged)
+    for scope in (gw_src, prx_src, srch_src, agent_root):
+        for k, v in store.loadScope(scope).items():
+            if k not in merged and v is not None:
+                merged[str(k)] = str(v)
+    return merged
 
-with open(CONFIG_PATH, 'w') as f:
-  json.dump(data, f, indent=2)
 
-print("SUCCESS: Patched baseline network routing and loopback binding.")
-print("SUCCESS: Registered 'metaclaw-routing' and 'searxng' natively via plugins.allow.")
-print("SUCCESS: Allowed insecure HTTP auth and safely merged Tailscale IPs to facilitate mesh access.")
-print("SUCCESS: Synchronized the Gateway Auth Token with the MetaClaw ACTIVE_PROXY_KEY.")
-print("SUCCESS: Hijacked the default OpenAI provider to transparently route via active-proxy.")
-print("SUCCESS: Configured tools.agentToAgent.enabled to 'true' to permit cross-agent messaging.")
-print("SUCCESS: Configured 'profile: coding' globally and disabled 'sessions_spawn' to prevent LLM tool hallucination.")
-print("SUCCESS: Forced 'thinking: false' across all agents to prevent reasoning leakage.")
-print("SUCCESS: Forced 'stream: false' across all agents to ensure LiteLLM hooks fire.")
-print("SUCCESS: Enabled loopDetection to protect API budgets against generative timeouts.")
-print(f"SUCCESS: Auto-discovered {len(yaml_ids)} custom YAML agents and mapped properties to JSON.")
+def resolveRoutingProfile(agent_root: Path) -> tuple[str, str]:
+    """Return active OpenClaw plugin strategy and semantic granularity."""
+    prof_path = core.HostPaths.resolveProfilePath(agent_root)
+    strategy = "lexical_predictive"
+    granularity = "flat"
+    if prof_path.is_file():
+        try:
+            prof = json.loads(prof_path.read_text(encoding="utf-8"))
+            raw = str(prof.get("routing_strategy") or "lexical_predictive")
+            strategy = (
+                "lexical_predictive"
+                if raw == "semantic_predictive"
+                else raw
+            )
+            granularity = str(prof.get("semantic_granularity") or "flat")
+        except (OSError, ValueError):
+            pass
+    return strategy, granularity
 
+
+def provisionWorkspacePlugin(
+    workspace_dir: Path, strategy: str
+) -> Path:
+    """Install selected routing JS hook into workspace .openclaw/extensions."""
+    plugin_dir = (
+        workspace_dir / ".openclaw" / "extensions" / "metaclaw-routing"
+    )
+    module_path = _SERVICE_DIR / "modules" / "routing" / f"{strategy}.js"
+    if module_path.is_file():
+        plugin_dir.mkdir(parents=True, exist_ok=True)
+        manifest = {
+            "id": "metaclaw-routing",
+            "name": "MetaClaw Routing Hook",
+            "description": "Lexical and Predictive LLM routing.",
+            "configSchema": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {},
+            },
+        }
+        (plugin_dir / "openclaw.plugin.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+        (plugin_dir / "index.ts").write_text(
+            module_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+        print(
+            f"SUCCESS: Provisioned Native Workspace Plugin '{strategy}' "
+            f"in {plugin_dir}."
+        )
+    return plugin_dir
+
+
+def _collectAllowedOrigins(port: str) -> List[str]:
+    """Collect loopback and live Tailscale HTTP/HTTPS Control UI origins."""
+    origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+    try:
+        res = subprocess.run(
+            ["tailscale", "status", "--json"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        ts_data = json.loads(res.stdout)
+        self_blk = ts_data.get("Self") or {}
+        for ip_addr in self_blk.get("TailscaleIPs") or []:
+            origins.add(f"http://{ip_addr}:{port}")
+        dns_name = str(self_blk.get("DNSName") or "").rstrip(".")
+        if dns_name:
+            origins.add(f"https://{dns_name}")
+    except Exception:
+        pass
+    return sorted(origins)
+
+
+def applyBaselineGatewayConfig(
+    data: MutableMapping[str, Any], settings: Mapping[str, str]
+) -> None:
+    """Configure gateway auth, origins, loop detection, SearXNG, and LiteLLM."""
+    port = str(settings.get("OPENCLAW_PORT") or "18789")
+    proxy_key = str(
+        settings.get("ACTIVE_PROXY_KEY") or "metaclaw_secure_bypass_token"
+    )
+    enable_dev = str(settings.get("METACLAW_ADMIN") or "false").lower() == "true"
+
+    setdefaultPath(data, ["gateway"])["mode"] = "local"
+    setdefaultPath(data, ["agents", "defaults", "experimental"])[
+        "localModelLean"
+    ] = False
+    chat_ep = setdefaultPath(
+        data, ["gateway", "http", "endpoints", "chatCompletions"]
+    )
+    chat_ep["enabled"] = enable_dev
+    if enable_dev:
+        print("WARNING: Developer APIs (chatCompletions) enabled via METACLAW_ADMIN.")
+    else:
+        print("SECURE: Developer APIs (chatCompletions) disabled.")
+
+    cui = setdefaultPath(data, ["gateway", "controlUi"])
+    cui["allowInsecureAuth"] = True
+    existing_origins = set(cui.get("allowedOrigins") or [])
+    cui["allowedOrigins"] = sorted(
+        existing_origins.union(_collectAllowedOrigins(port))
+    )
+    setdefaultPath(data, ["gateway", "auth"])["token"] = proxy_key
+
+    gw_map = data.get("gateway")
+    if isinstance(gw_map, MutableMapping) and "tools" in gw_map:
+        del gw_map["tools"]
+
+    setdefaultPath(data, ["tools", "sessions"])["visibility"] = "all"
+    setdefaultPath(data, ["tools", "agentToAgent"])["enabled"] = True
+    setdefaultPath(data, ["tools", "loopDetection"])["enabled"] = True
+
+    plugins = setdefaultPath(data, ["plugins"])
+    plugins["enabled"] = True
+    allow_list = list(plugins.get("allow") or [])
+    for slug in ("metaclaw-routing", "searxng"):
+        if slug not in allow_list:
+            allow_list.append(slug)
+    plugins["allow"] = allow_list
+
+    srch_host = str(settings.get("ACTIVE_SEARCHER_HOST") or "").strip()
+    gw_host = str(settings.get("ACTIVE_GATEWAY_HOST") or "").strip()
+    srch_port = str(settings.get("SEARXNG_PORT") or "9003").strip()
+    colocated = (not srch_host) or srch_host in (
+        "127.0.0.1",
+        "localhost",
+        "active-searcher",
+        gw_host,
+    )
+    searx_url = (
+        "http://active-searcher:8080"
+        if colocated
+        else f"http://{srch_host}:{srch_port}"
+    )
+    entries = setdefaultPath(plugins, ["entries"])
+    searx_entry = setdefaultPath(entries, ["searxng"])
+    searx_entry["enabled"] = True
+    setdefaultPath(searx_entry, ["config", "webSearch"])["baseUrl"] = searx_url
+    setdefaultPath(data, ["tools", "web", "search"])["provider"] = "searxng"
+
+    for prov_key in ("openai", "litellm"):
+        prov = setdefaultPath(data, ["models", "providers", prov_key])
+        prov["baseUrl"] = "http://active-proxy:4000/v1"
+        prov["apiKey"] = proxy_key
+        prov["timeoutSeconds"] = 600
+    setdefaultPath(data, ["agents", "defaults"])["model"] = "openai/medium-model"
+
+
+def _parseAgentYaml(
+    yf: Path, agents_root: Path
+) -> Optional[tuple[str, Dict[str, Any], Optional[Dict[str, Any]]]]:
+    """Parse one workspace agent YAML definition into an OpenClaw entry."""
+    raw_doc = yaml.safe_load(yf.read_text(encoding="utf-8"))
+    if not isinstance(raw_doc, Mapping):
+        return None
+    rel_parts = yf.relative_to(agents_root).as_posix().split("/")
+    name = Path(rel_parts[-1]).stem
+    if len(rel_parts) > 1:
+        team_dirs = rel_parts[: -1]
+        team_path = "/".join(team_dirs)
+        agent_id = f"{'_'.join(team_dirs)}_{name}"
+        ws_ref = f"~/.openclaw/workspace/agents/{team_path}/{name}"
+        abs_ws = agents_root / team_path / name
+    else:
+        agent_id = name
+        ws_ref = f"~/.openclaw/workspace/agents/{name}"
+        abs_ws = agents_root / name
+    abs_ws.mkdir(parents=True, exist_ok=True)
+
+    entry: Dict[str, Any] = {"id": agent_id, "workspace": ws_ref}
+    if raw_doc.get("default") is True:
+        entry["default"] = True
+    if raw_doc.get("model"):
+        m_name = str(raw_doc["model"])
+        entry["model"] = m_name if "/" in m_name else f"openai/{m_name}"
+
+    constraints = raw_doc.get("constraints") or {}
+    params: Dict[str, Any] = {"thinking": False, "stream": False}
+    if isinstance(constraints, Mapping):
+        if "max_tokens" in constraints:
+            params["maxTokens"] = constraints["max_tokens"]
+        if "temperature" in constraints:
+            params["temperature"] = constraints["temperature"]
+    entry["params"] = params
+
+    allowed_tools: List[str] = []
+    for item in raw_doc.get("tools") or []:
+        if isinstance(item, str):
+            allowed_tools.append(item)
+        elif isinstance(item, Mapping) and "name" in item:
+            allowed_tools.append(str(item["name"]))
+    entry["tools"] = {"profile": "coding"}
+    if allowed_tools:
+        entry["tools"]["allow"] = allowed_tools
+    if "sessions_send" in allowed_tools:
+        entry["tools"]["deny"] = ["sessions_spawn"]
+
+    unhandled = set(raw_doc.keys()) - HANDLED_YAML_KEYS
+    if unhandled:
+        lines = yf.read_text(encoding="utf-8").splitlines()
+        for u_key in sorted(unhandled):
+            for idx, line in enumerate(lines, 1):
+                if line.strip().startswith(f"{u_key}:"):
+                    print(
+                        f"[Warning] {yf.name}:{idx} - Unhandled key "
+                        f"'{u_key}' will be ignored by OpenClaw."
+                    )
+                    break
+
+    routing = raw_doc.get("routing")
+    r_meta = dict(routing) if isinstance(routing, Mapping) else None
+    return agent_id, entry, r_meta
+
+
+def discoverAgentsAndUtterances(
+    data: MutableMapping[str, Any],
+    workspace_dir: Path,
+    plugin_dir: Path,
+    litellm_state_dir: Path,
+    granularity: str,
+) -> int:
+    """Populate agents.list, routing_meta.json, and state utterances YAML."""
+    agents_root = workspace_dir / "agents"
+    yaml_files = (
+        sorted(
+            p
+            for p in agents_root.rglob("*.yaml")
+            if not p.name.endswith(".template")
+        )
+        if agents_root.is_dir()
+        else []
+    )
+    yaml_ids: set[str] = set()
+    yaml_entries: List[Dict[str, Any]] = []
+    routing_meta: Dict[str, Dict[str, Any]] = {}
+    yaml_has_default = False
+
+    for yf in yaml_files:
+        try:
+            parsed = _parseAgentYaml(yf, agents_root)
+        except Exception as exc:
+            print(f"Warning: Could not process {yf}: {exc}")
+            continue
+        if parsed is None:
+            continue
+        agent_id, entry, r_meta = parsed
+        yaml_ids.add(agent_id)
+        if entry.get("default") is True:
+            yaml_has_default = True
+        yaml_entries.append(entry)
+        if r_meta:
+            routing_meta[agent_id] = r_meta
+
+    agents_blk = setdefaultPath(data, ["agents"])
+    merged_list: List[Dict[str, Any]] = []
+    existing_default = False
+    for existing in agents_blk.get("list") or []:
+        if not isinstance(existing, Mapping):
+            continue
+        item = dict(existing)
+        if item.get("id") in yaml_ids:
+            continue
+        item.pop("fromFile", None)
+        if item.get("default") is True:
+            existing_default = True
+        merged_list.append(item)
+
+    if not yaml_has_default and not existing_default:
+        lead = next(
+            (e for e in yaml_entries if e["id"] == "orchestrator_lead"), None
+        )
+        if lead is not None:
+            lead["default"] = True
+        elif yaml_entries:
+            yaml_entries[0]["default"] = True
+        else:
+            merged_list.append({"id": "main", "default": True})
+
+    merged_list.extend(yaml_entries)
+    agents_blk["list"] = merged_list
+
+    if plugin_dir.is_dir():
+        (plugin_dir / "routing_meta.json").write_text(
+            json.dumps(routing_meta, indent=2) + "\n", encoding="utf-8"
+        )
+
+    utterances: Dict[str, List[str]] = {}
+    for agent_id, meta in routing_meta.items():
+        sig = meta.get("skill_signature")
+        if sig and not (
+            granularity == "hierarchical" and not meta.get("is_lead", False)
+        ):
+            utterances[agent_id] = [str(sig)]
+
+    litellm_state_dir.mkdir(parents=True, exist_ok=True)
+    utt_path = litellm_state_dir / "utterances-agents.yaml"
+    utt_path.write_text(
+        yaml.safe_dump(utterances, default_flow_style=False), encoding="utf-8"
+    )
+    print(
+        f"SUCCESS: Auto-generated {utt_path} with "
+        f"{len(utterances)} semantic skill signatures."
+    )
+    return len(yaml_ids)
+
+
+def scrubLegacyPluginPaths(
+    data: MutableMapping[str, Any], settings: Mapping[str, str]
+) -> None:
+    """Remove obsolete openclaw.config.js load paths and duplicate entries."""
+    plugins = data.get("plugins")
+    if not isinstance(plugins, MutableMapping):
+        return
+    internal_home = str(
+        settings.get("OPENCLAW_INTERNAL_HOME") or ("/home" + "/node")
+    )
+    stale_js = {
+        "/root/.openclaw/openclaw.config.js",
+        f"{internal_home}/.openclaw/openclaw.config.js",
+    }
+    load_blk = plugins.get("load")
+    if isinstance(load_blk, MutableMapping):
+        paths = [p for p in (load_blk.get("paths") or []) if p not in stale_js]
+        if paths:
+            load_blk["paths"] = paths
+        else:
+            plugins.pop("load", None)
+    entries = plugins.get("entries")
+    if isinstance(entries, MutableMapping):
+        entries.pop("metaclaw-routing", None)
+        if not entries:
+            plugins.pop("entries", None)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Patch OpenClaw state config, workspace plugin, and utterances YAML."""
+    args = buildParser().parse_args(argv)
+    agent_root = core.HostPaths.inferAgentRoot(_SERVICE_DIR)
+    settings = loadRuntimeSettings(agent_root)
+
+    state_root = core.HostPaths.resolveAgentStateDir(
+        agent_root, environ=settings
+    )
+    config_dir = (
+        Path(args.config_dir).expanduser().resolve()
+        if args.config_dir
+        else (state_root / "services" / "gateways" / "openclaw" / "config")
+    )
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "openclaw.config.js").unlink(missing_ok=True)
+
+    workspace_dir = core.HostPaths.resolveWorkspace(
+        agent_root, environ=settings
+    )
+    strategy, granularity = resolveRoutingProfile(agent_root)
+    plugin_dir = provisionWorkspacePlugin(workspace_dir, strategy)
+
+    cfg_path = config_dir / "openclaw.json"
+    data: Dict[str, Any] = {}
+    if cfg_path.is_file():
+        try:
+            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except ValueError:
+            data = {}
+
+    applyBaselineGatewayConfig(data, settings)
+    litellm_state = state_root / "services" / "proxies" / "litellm"
+    agent_count = discoverAgentsAndUtterances(
+        data, workspace_dir, plugin_dir, litellm_state, granularity
+    )
+    scrubLegacyPluginPaths(data, settings)
+
+    cfg_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"SUCCESS: Patched {cfg_path} and discovered {agent_count} YAML agents."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

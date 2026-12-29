@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-28 16:40:13. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 02:14:36. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -10,14 +10,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 2. Python Library Classes (lib/python/mxy/)
 
-### agent/lib/python/mxy/agent/core/ClusterSyncer.py (736 lines, 28,418 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterSyncer.py))
+### agent/lib/python/mxy/agent/core/ClusterSyncer.py (734 lines, 28,380 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterSyncer.py))
 
 - Summary: Zero-CWD distributed cluster Git fast-forward sync and SHA parity gate.
 - WMC Imports: mxy.core (log, platform)
 - Class ClusterSyncer - Synchronizes cluster Git worktrees and verifies cross-node SHA parity.
   - __init__(self, agent_root: Optional[str | Path] = None, hostname: Optional[str] = None, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, runner: Optional[SubprocessRunner] = None, stream: Optional[TextIO] = None) -> None - Bind agent root, host identity, output stream, and subprocess seam.
   - resolveSshKey(self) -> Optional[str] - Return optional deployment SSH private key path when present on disk.
-  - loadProfile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Read and validate cluster profile dictionary from profile.json.
+  - loadProfile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Read and validate cluster profile dictionary from state or legacy.
   - buildGitProbeCmd(cls, label: str, dir_expr: str, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False) -> str - Build POSIX sh subshell inspecting or fast-forwarding one Git worktree.
   - parseProbeOutput(cls, node_name: str, stdout_text: str) -> List[Dict[str, Any]] - Parse MXY_SYNC structured telemetry lines from node shell stdout.
   - probeNodeRepos(self, node: Mapping[str, Any], mode: str = 'status', ssh_key: Optional[str] = None, local_cfg: Optional[Path] = None, force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, verbose: bool = False) -> Dict[str, Any] - Execute Git status or fast-forward pull across one local or remote node.
@@ -26,17 +26,18 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - syncCluster(self, profile_path: Optional[str | Path] = None, force_hard: bool = False, dry_run: bool = False, skip_config: bool = False, verbose: bool = False) -> Dict[str, Any] - Fast-forward cluster Git worktrees, rsync config, and enforce SHA parity.
   - statusCluster(self, profile_path: Optional[str | Path] = None, fetch_remote: bool = False, show_services: bool = False, verbose: bool = False) -> Dict[str, Any] - Verify cross-node Git SHA parity and optionally run service diagnostics.
 
-### agent/lib/python/mxy/agent/core/EnvInstantiator.py (250 lines, 9,321 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestEnvInstantiator.py))
+### agent/lib/python/mxy/agent/core/EnvInstantiator.py (297 lines, 11,113 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestEnvInstantiator.py))
 
 - Summary: Zero-CWD .env template renderer backed by isolated SecretStore.
 - WMC Imports: mxy.core (platform)
 - Class EnvInstantiator - Renders .env files from .env.template and isolated 0600 secrets.
-  - __init__(self, agent_root: Optional[str | Path] = None, secret_store: Optional[SecretStore] = None, environ: Optional[Mapping[str, str]] = None, input_fn: Optional[Callable[[str], str]] = None, keep_legacy_json: bool = True) -> None - Bind agent root, SecretStore, environment mapping, and prompt seam.
+  - __init__(self, agent_root: Optional[str | Path] = None, secret_store: Optional[SecretStore] = None, environ: Optional[Mapping[str, str]] = None, input_fn: Optional[Callable[[str], str]] = None, keep_legacy_json: bool = False) -> None - Bind agent root, SecretStore, environment mapping, and prompt seam.
   - generatePassword(cls, length: int = 24, prefix: str = '') -> str - Generate cryptographic alphanumeric token with optional prefix.
-  - instantiateDir(self, target_dir: Optional[str | Path] = None, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Render or tear down target_dir/.env from its .env.template file.
+  - resolveEnvPath(self, target_dir: Optional[str | Path] = None) -> Path - Return evacuated state/agent dotenv path for target_dir.
+  - instantiateDir(self, target_dir: Optional[str | Path] = None, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Render or tear down state/agent dotenv from target_dir/.env.template.
   - instantiateAll(self, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Instantiate or tear down root and active service .env files.
 
-### agent/lib/python/mxy/agent/core/HostPaths.py (258 lines, 10,192 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestHostPaths.py))
+### agent/lib/python/mxy/agent/core/HostPaths.py (318 lines, 12,512 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestHostPaths.py))
 
 - Summary: Zero-CWD path resolution across nested PROJECTS_ROOT and legacy layouts.
 - Class HostPaths - Resolves zero-CWD MetaClaw umbrella, workspace, config, and state paths.
@@ -49,9 +50,12 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveExternalDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve EXTERNAL_DRIVE_PATH storage directory under METACLAW_PARENT.
   - resolveSecretsDir(cls, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve isolated 0700 host secrets directory outside workspace mounts.
   - resolveStateDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve mutable runtime state directory outside git worktrees.
+  - resolveAgentStateDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve namespaced METACLAW_PARENT/state/agent runtime directory.
+  - resolveTargetStateDir(cls, target_dir: Optional[str | Path] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Map agent root or provider directory to its state/agent mirror path.
+  - resolveProfilePath(cls, agent_root: Optional[str | Path] = None, profile_path: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve cluster profile.json in state/agent with legacy fallback.
   - resolveAutoPwd(cls, target_dir: str | Path, explicit_default: Optional[str] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve AUTO_PWD template placeholders relative to parent or service dir.
 
-### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (462 lines, 18,777 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
+### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (560 lines, 22,656 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
 
 - Summary: Zero-CWD node service symlink, provider secret, and cluster DNS enforcer.
 - WMC Imports: mxy.core (platform)
@@ -60,23 +64,28 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - tierWeight(cls, raw_tier: Any) -> int - Translate numeric or string cluster tier into integer weight.
   - isAmdApuLinux(cls, hw_dict: Mapping[str, Any], cpuinfo_text: Optional[str] = None, cpuinfo_path: str | Path = '/proc/cpuinfo') -> bool - Return True when Linux node hardware requires Ollama Vulkan iGPU.
   - loadServicesMap(self) -> Dict[str, Dict[str, Any]] - Load service UID metadata from services/*/.service.json files.
-  - writeClusterDns(self, profile: Mapping[str, Any], my_node: Mapping[str, Any]) -> Path - Render .env.cluster ACTIVE_<SVC>_HOST routing map for local node.
-  - reconcile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Reconcile symlinks, provider secrets, .env files, and cluster DNS.
+  - resolveComputeUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], port: int = 11434) -> List[str] - Collect deduplicated Ollama base URLs across active compute nodes.
+  - resolveMeshBindIp(cls, my_node: Mapping[str, Any], cluster_nodes: Sequence[Mapping[str, Any]]) -> str - Resolve host bind IP preferring Tailscale CGNAT/mesh IP over loopback.
+  - writeClusterDns(self, profile: Mapping[str, Any], my_node: Mapping[str, Any]) -> Path - Render state/agent/.env.cluster ACTIVE_<SVC>_HOST and MESH_BIND_IP.
+  - reconcile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Reconcile symlinks, provider secrets, state .env files, and DNS.
 
-### agent/lib/python/mxy/agent/core/SecretStore.py (200 lines, 7,305 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestSecretStore.py))
+### agent/lib/python/mxy/agent/core/SecretStore.py (393 lines, 14,449 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestSecretStore.py))
 
-- Summary: Isolated 0600 JSON secret store outside agent workspace mounts.
+- Summary: Isolated 0600 JSON secret store and age backup manager outside workspace.
 - WMC Imports: mxy.core (platform)
 - Class SecretStore - Manages 0600 per-service secret JSON files in ~/.config/mxy/agent.
-  - __init__(self, agent_root: Optional[str | Path] = None, secrets_dir: Optional[str | Path] = None, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind agent root, isolated secrets directory, and environment seam.
+  - __init__(self, agent_root: Optional[str | Path] = None, secrets_dir: Optional[str | Path] = None, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, age_runner: Optional[AgeRunner] = None) -> None - Bind agent root, isolated secrets directory, and subprocess seams.
   - scopeKey(self, target_dir: Optional[str | Path] = None) -> str - Map target_dir inside agent_root to a safe flat secret stem.
   - secretPath(self, target_dir: Optional[str | Path] = None) -> Path - Return resolved 0600 JSON file path for target_dir scope.
   - legacyPath(cls, target_dir: str | Path) -> Path - Return legacy in-tree .env.json path inside target_dir.
+  - defaultArchivePath(self, archive_path: Optional[str | Path] = None) -> Path - Resolve encrypted secrets.age destination under METACLAW_CONFIG.
   - ensureDir(self) -> Path - Create isolated secrets store directory with 0700 permissions.
   - loadScope(self, target_dir: Optional[str | Path] = None, migrate_legacy: bool = False, delete_legacy: bool = False) -> Dict[str, Any] - Load secrets for target_dir, optionally migrating legacy .env.json.
   - saveScope(self, target_dir: Optional[str | Path], values: Mapping[str, Any], remove_legacy: bool = False) -> Path - Persist secrets atomically with 0600 mode and optional legacy cleanup.
   - deleteScope(self, target_dir: Optional[str | Path] = None, remove_legacy: bool = True) -> bool - Delete stored secrets for target_dir and optional legacy .env.json.
   - migrateTree(self, delete_legacy: bool = False) -> Dict[str, Any] - Migrate all in-tree .env.json files into isolated 0600 storage.
+  - backupArchive(self, recipient: Optional[str] = None, recipients_file: Optional[str | Path] = None, archive_path: Optional[str | Path] = None) -> Dict[str, Any] - Encrypt all 0600 secret scopes via age into METACLAW_CONFIG.
+  - restoreArchive(self, identity_file: Optional[str | Path] = None, archive_path: Optional[str | Path] = None, overwrite: bool = True) -> Dict[str, Any] - Decrypt an age archive back into mode 0600 per-scope secret files.
 
 ### agent/lib/python/mxy/agent/hardware/ComputeNode.py (257 lines, 10,139 bytes | Test: OK (agent/tests/python/mxy/agent/hardware/TestComputeNode.py))
 
@@ -112,14 +121,15 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - findNode(self, host_or_uid: str) -> Optional[Device] - Match a device by UID, name, or short hostname case-insensitively.
   - mapProfileNodes(self, profile_nodes: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]] - Cross-reference profile.json nodes against static hardware JSON records.
 
-### agent/lib/python/mxy/agent/services/ServiceProbe.py (179 lines, 6,569 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestServiceProbe.py))
+### agent/lib/python/mxy/agent/services/ServiceProbe.py (204 lines, 7,799 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestServiceProbe.py))
 
 - Summary: Provider-agnostic operational status and log probe for cluster services.
 - WMC Imports: mxy.agent (core)
 - Class ServiceProbe - Inspects operational status and logs for Docker or bare-metal services.
   - __init__(self, service_uid: str, provider_uid: str, is_dockerized: bool = True, agent_root: Optional[str | Path] = None, log_path: Optional[str | Path] = None, pid_path: Optional[str | Path] = None, container_name: Optional[str] = None, environ: Optional[Mapping[str, str]] = None, runner: Optional[ProbeRunner] = None) -> None - Bind service UID, provider UID, runtime mode, paths, and runner seam.
-  - fromProviderSpec(cls, service_uid: str, spec: Mapping[str, Any] | str, agent_root: Optional[str | Path] = None, runner: Optional[ProbeRunner] = None) -> 'ServiceProbe' - Construct ServiceProbe from a profile.json provider mapping or UID.
-  - resolveLogPath(self) -> Path - Return bare-metal log file path for this service provider.
+  - fromProviderSpec(cls, service_uid: str, spec: Mapping[str, Any] | str, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, runner: Optional[ProbeRunner] = None) -> 'ServiceProbe' - Construct ServiceProbe from a profile.json provider mapping or UID.
+  - resolveLogPath(self) -> Path - Return bare-metal log path under state/agent with legacy fallback.
+  - resolvePidPath(self) -> Path - Return bare-metal PID path under state/agent with legacy fallback.
   - status(self) -> str - Return operational status string across Docker or bare-metal runners.
   - isRunning(self) -> bool - Return True when the underlying container or process is running.
   - logs(self, tail: int = 50) -> str - Retrieve the trailing N log lines from Docker or bare-metal log file.
@@ -132,7 +142,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - __init__(self, catalog: Optional[ServiceCatalog] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind ServiceCatalog instance used for plane and matrix lookups.
   - updateCluster(self, profile: Dict[str, Any], current_hostname: str, tier: int | str, planes: Sequence[str], hardware_info: Mapping[str, Any], require_wan: bool, is_headless: bool, order_prefs: Sequence[str], service_routing: Optional[Mapping[str, Any]] = None) -> Dict[str, Any] - Reconcile cluster planes and assign service providers across all nodes.
 
-### agent/lib/python/mxy/agent/taxonomy/DocCompiler.py (432 lines, 18,678 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestDocCompiler.py))
+### agent/lib/python/mxy/agent/taxonomy/DocCompiler.py (432 lines, 18,697 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestDocCompiler.py))
 
 - Summary: Zero-CWD Markdown registry generator and dark-themed HTML guide compiler.
 - WMC Imports: mxy.core (platform)
@@ -142,7 +152,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - parseAst(self, raw_text: str) -> bool - Validate Markdown text by converting it through the AST parser.
   - toHtml(self, raw_text: str, title: str = 'Generated') -> str - Render Markdown text into a standalone dark-themed HTML document.
   - compileFile(self, input_path: str | Path, write_html: bool = False, backup: bool = True, quiet: bool = False) -> Optional[Path] - Parse a Markdown file and optionally write its sibling HTML file.
-  - compileCatalog(self, quiet: bool = False) -> List[Path] - Generate PLANES.md, TIERS.md, SERVICES.md, and provider index files.
+  - compileCatalog(self, quiet: bool = False) -> List[Path] - Generate legacy PLANES, TIERS, SERVICES, and provider index files.
 
 ### agent/lib/python/mxy/agent/taxonomy/ServiceCatalog.py (339 lines, 12,769 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestServiceCatalog.py))
 

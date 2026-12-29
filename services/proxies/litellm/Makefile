@@ -6,44 +6,41 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
--include $(FRAMEWORK_ROOT)/.env
-# ARCHITECTURAL SHIFT: Consume the generic reldb interface instead of hardcoded postgres
--include $(FRAMEWORK_ROOT)/services/reldb/.env
--include .env
-export
-
 LOG_READY_SIGNAL = Uvicorn running on
 
-.PHONY: newcode test
-
-pre-up: router.json verify_service
-
-RESTART_DEPS = config.yaml router.json advanced/patch_entrypoint.py advanced/entrypoint.sh
-
 ROUTER_KIND ?= tiers
+ROUTER_JSON := $(SERVICE_STATE_DIR)/router.json
+STATE_UTTERANCES := $(SERVICE_STATE_DIR)/utterances-$(ROUTER_KIND).yaml
+UTTERANCES_SRC = $(if $(wildcard $(STATE_UTTERANCES)),$(STATE_UTTERANCES),$(SERVICE_SRC_DIR)/utterances-$(ROUTER_KIND).yaml)
 
-# ==============================================================================
-# SERVICE-SPECIFIC TARGETS
-# ==============================================================================
+RESTART_DEPS = $(SERVICE_SRC_DIR)/config.yaml $(ROUTER_JSON) $(SERVICE_SRC_DIR)/advanced/patch_entrypoint.py $(SERVICE_SRC_DIR)/advanced/entrypoint.sh
+
+.PHONY: newcode test router.json
+
+pre-up: $(ROUTER_JSON)
+
+router.json: $(ROUTER_JSON)
+
+$(ROUTER_JSON): $(UTTERANCES_SRC) $(SERVICE_SRC_DIR)/advanced/generate_router.py
+	@mkdir -p "$(SERVICE_STATE_DIR)"
+	@rm -f "$(SERVICE_SRC_DIR)/router.json"
+	@echo "Compiling YAML into $(ROUTER_JSON)..."
+	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/advanced/generate_router.py" --kind "$(ROUTER_KIND)" --per_route 24 --input "$(UTTERANCES_SRC)" --output "$(ROUTER_JSON)"
 
 post-check-status:
-	@echo "Running diagnostic suite (~30s) ..."
-	@echo "--- 1. Web Server Health ---" > verification.log
-	@curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $(ACTIVE_PROXY_KEY)" http://localhost:4000/v1/models >> verification.log || echo "CONNECTION_FAILED" >> verification.log
-	@echo "\n--- 2. Active Model Inventory ---" >> verification.log
-	@curl -s http://localhost:4000/v1/models -H "Authorization: Bearer $(ACTIVE_PROXY_KEY)" | $(PYTHON_BIN) -c "import sys, json; data=json.load(sys.stdin); print(json.dumps([m['id'] for m in data['data']], indent=2))" >> verification.log
-	@if grep -q "CONNECTION_FAILED" verification.log; then echo "FATAL: Web Server Health check failed."; exit 1; fi
-	@if ! grep -q "simple-model" verification.log; then echo "FATAL: Model Inventory check failed."; exit 1; fi
-	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/highlight.py verification.log "200" "simple-model" "medium-model"
-
-router.json: utterances-$(ROUTER_KIND).yaml advanced/generate_router.py
-	@echo "Compiling YAML into router.json..."
-	@$(PYTHON_BIN) advanced/generate_router.py --kind $(ROUTER_KIND) --per_route 24
-
-.state_recreate: | router.json
+	@PROBE_HOST="$${MESH_BIND_IP:-127.0.0.1}"; \
+	PORT_VAL="$${LITELLM_PORT:-4000}"; \
+	echo "Running diagnostic suite (~30s) ..."; \
+	echo "--- 1. Web Server Health ---" > verification.log; \
+	curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $(ACTIVE_PROXY_KEY)" "http://$$PROBE_HOST:$$PORT_VAL/v1/models" >> verification.log || echo "CONNECTION_FAILED" >> verification.log; \
+	echo "\n--- 2. Active Model Inventory ---" >> verification.log; \
+	curl -s "http://$$PROBE_HOST:$$PORT_VAL/v1/models" -H "Authorization: Bearer $(ACTIVE_PROXY_KEY)" | $(PYTHON_BIN) -c "import sys, json; data=json.load(sys.stdin); print(json.dumps([m['id'] for m in data['data']], indent=2))" >> verification.log; \
+	if grep -q "CONNECTION_FAILED" verification.log; then echo "FATAL: Web Server Health check failed."; exit 1; fi; \
+	if ! grep -q "simple-model" verification.log; then echo "FATAL: Model Inventory check failed."; exit 1; fi; \
+	$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/highlight.py verification.log "200" "simple-model" "medium-model"
 
 newcode:
-	@$(PYTHON_BIN) advanced/newcode.py input
+	@$(PYTHON_BIN) "$(FRAMEWORK_ROOT)/bin/newcode.py" "$(SERVICE_SRC_DIR)/input"
 
 test:
-	echo key is $(ACTIVE_PROXY_KEY)
+	@echo "ACTIVE_PROXY_KEY is configured."

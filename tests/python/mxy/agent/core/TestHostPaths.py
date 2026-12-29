@@ -165,6 +165,71 @@ class TestHostPaths(unittest.TestCase):
                 parent / "state",
             )
 
+    def test_resolveAgentStateDir(self) -> None:
+        """Namespace Meta(Agent) runtime state under METACLAW_PARENT/state/agent."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            parent, agent_root = self._scaffoldNested(base)
+            self.assertEqual(
+                core.HostPaths.resolveAgentStateDir(agent_root, environ={}),
+                parent / "state" / "agent",
+            )
+
+    def test_resolveTargetStateDir(self) -> None:
+        """Mirror root and provider directories under state/agent and read .env."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            parent, agent_root = self._scaffoldNested(base)
+            prov = agent_root / "services" / "proxies" / "litellm"
+            prov.mkdir(parents=True)
+            state_root = parent / "state" / "agent"
+            self.assertEqual(
+                core.HostPaths.resolveTargetStateDir(agent_root, agent_root, {}),
+                state_root,
+            )
+            self.assertEqual(
+                core.HostPaths.resolveTargetStateDir(prov, agent_root, {}),
+                state_root / "services" / "proxies" / "litellm",
+            )
+            self.assertEqual(
+                core.HostPaths.resolveTargetStateDir(
+                    state_root / "custom", agent_root, {}
+                ),
+                state_root / "custom",
+            )
+            state_root.mkdir(parents=True, exist_ok=True)
+            custom_ext = parent / "external" / "nvme_pool"
+            (state_root / ".env").write_text(
+                f"EXTERNAL_DRIVE_PATH={custom_ext}\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                core.HostPaths.resolveExternalDir(agent_root, environ={}),
+                custom_ext,
+            )
+
+    def test_resolveProfilePath(self) -> None:
+        """Prefer state/agent/profile.json with transparent legacy fallback."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            parent, agent_root = self._scaffoldNested(base)
+            state_prof = parent / "state" / "agent" / "profile.json"
+            leg_prof = agent_root / "profile.json"
+            self.assertEqual(
+                core.HostPaths.resolveProfilePath(agent_root, environ={}),
+                state_prof,
+            )
+            leg_prof.write_text("{}\n", encoding="utf-8")
+            self.assertEqual(
+                core.HostPaths.resolveProfilePath(agent_root, environ={}),
+                leg_prof,
+            )
+            state_prof.parent.mkdir(parents=True, exist_ok=True)
+            state_prof.write_text("{}\n", encoding="utf-8")
+            self.assertEqual(
+                core.HostPaths.resolveProfilePath(agent_root, environ={}),
+                state_prof,
+            )
+
     def test_resolveAutoPwd_parent(self) -> None:
         """Map root AUTO_PWD[../...] templates to METACLAW_PARENT siblings."""
         with tempfile.TemporaryDirectory() as td:

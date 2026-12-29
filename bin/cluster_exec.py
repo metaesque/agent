@@ -12,7 +12,16 @@ import subprocess
 import sys
 from typing import Optional, Sequence
 
-_AGENT_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_AGENT_ROOT = _SCRIPT_DIR.parent
+for _py_dir in (
+    _AGENT_ROOT / "lib" / "python",
+    _AGENT_ROOT.parent / "core" / "lib" / "python",
+):
+    if _py_dir.is_dir() and str(_py_dir) not in sys.path:
+        sys.path.insert(0, str(_py_dir))
+
+from mxy.agent import core  # HostPaths  # noqa: E402
 
 
 def buildParser() -> argparse.ArgumentParser:
@@ -36,10 +45,9 @@ def buildParser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run requested Make target locally and over SSH across profile.json nodes."""
     args = buildParser().parse_args(argv)
-    profile_path = (
-        Path(args.profile).expanduser().resolve()
-        if args.profile
-        else (_AGENT_ROOT / "profile.json")
+    agent_root = core.HostPaths.inferAgentRoot(__file__)
+    profile_path = core.HostPaths.resolveProfilePath(
+        agent_root, profile_path=args.profile
     )
     if not profile_path.is_file():
         sys.stderr.write(
@@ -57,11 +65,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         hostname = node.get("hostname")
         ip_addr = (node.get("hardware") or {}).get("ip_address")
         user = node.get("ssh_user") or default_user
-        print(f"\n[Cluster Exec] Executing 'make {args.target}' on {hostname} ({ip_addr})...")
+        print(
+            f"\n[Cluster Exec] Executing 'make {args.target}' on "
+            f"{hostname} ({ip_addr})..."
+        )
         print("-" * 60)
 
         if hostname == local_host:
-            subprocess.run(["make", "-C", str(_AGENT_ROOT), args.target], check=False)
+            subprocess.run(["make", "-C", str(agent_root), args.target], check=False)
         else:
             cmd = [
                 "ssh",

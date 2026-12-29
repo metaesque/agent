@@ -2,20 +2,14 @@ SERVICE_TITLE = OpenClaw Gateway Service
 SERVICE_NAME = openclaw-gateway
 
 FRAMEWORK_ROOT_REL = ../../..
-# WHAT IT DOES: Resolves the absolute path to the MetaClaw root using relative mathematics.
-# WHY THIS DEFAULT: Makefiles are frequently executed during destructive resets (e.g., `make factory-reset-hard`)
-# where the `.env` file (which exports `OPENCLAW_ROOT`) has been deleted.
-# By utilizing `abspath ../../..`,
-# the Makefile guarantees it can always find the root python scripts necessary to rebuild the environment,
-# regardless of whether the system state has been wiped.
 FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
--include $(FRAMEWORK_ROOT)/.env
--include $(FRAMEWORK_ROOT)/services/proxy/.env
--include .env
-export
+OPENCLAW_CONFIG_DIR := $(SERVICE_STATE_DIR)/config
+OPENCLAW_BIN_DIR := $(SERVICE_STATE_DIR)/bin
+START_STAMP := $(SERVICE_STATE_DIR)/.start
+ export OPENCLAW_CONFIG_DIR OPENCLAW_BIN_DIR
 
 # Escaped brackets for grep compatibility during the log scan fallback
 LOG_READY_SIGNAL = \[gateway\] ready
@@ -24,34 +18,41 @@ LOG_READY_SIGNAL = \[gateway\] ready
 
 update-env: .env
 
+symlink:
+	@rm -f "$(FRAMEWORK_ROOT)/config"
+
 pre-up: symlink
-	@echo "[$(SERVICE_TITLE)] Ensuring config directory exists on host..."
-	@mkdir -p config
-	@if [ -d config ]; then docker run --rm -v $(CURDIR):/mnt alpine chown -R $(shell id -u):$(shell id -g) /mnt/config 2>/dev/null || true; fi
-	@echo "[$(SERVICE_TITLE)] Ensuring static Docker CLI is available for DooD (Docker-out-of-Docker)..."
-	@mkdir -p bin
-	@if [ -e ./bin/docker ] && [ ! -f ./bin/docker ]; then \
-		echo "Removing invalid docker directory..."; \
-		docker run --rm -v $(CURDIR)/bin:/mnt alpine rm -rf /mnt/docker 2>/dev/null || sudo rm -rf ./bin/docker; \
+	@echo "[$(SERVICE_TITLE)] Ensuring evacuated state config directory exists..."
+	@mkdir -p "$(OPENCLAW_CONFIG_DIR)" "$(OPENCLAW_BIN_DIR)"
+	@if [ -d "$(SERVICE_SRC_DIR)/config" ] && [ ! -f "$(OPENCLAW_CONFIG_DIR)/openclaw.json" ]; then \
+		echo "[$(SERVICE_TITLE)] Migrating legacy in-tree config into $(OPENCLAW_CONFIG_DIR)..."; \
+		cp -a "$(SERVICE_SRC_DIR)/config/." "$(OPENCLAW_CONFIG_DIR)/" 2>/dev/null || true; \
+		rm -rf "$(SERVICE_SRC_DIR)/config" 2>/dev/null || true; \
 	fi
-	@if [ ! -f ./bin/docker ]; then \
+	@docker run --rm -v "$(SERVICE_STATE_DIR)":/mnt alpine chown -R $(shell id -u):$(shell id -g) /mnt/config 2>/dev/null || true
+	@echo "[$(SERVICE_TITLE)] Ensuring static Docker CLI is available for DooD..."
+	@if [ -f "$(SERVICE_SRC_DIR)/bin/docker" ] && [ ! -f "$(OPENCLAW_BIN_DIR)/docker" ]; then \
+		mv "$(SERVICE_SRC_DIR)/bin/docker" "$(OPENCLAW_BIN_DIR)/docker"; \
+	fi
+	@if [ -e "$(OPENCLAW_BIN_DIR)/docker" ] && [ ! -f "$(OPENCLAW_BIN_DIR)/docker" ]; then \
+		docker run --rm -v "$(OPENCLAW_BIN_DIR)":/mnt alpine rm -rf /mnt/docker 2>/dev/null || rm -rf "$(OPENCLAW_BIN_DIR)/docker"; \
+	fi
+	@if [ ! -f "$(OPENCLAW_BIN_DIR)/docker" ]; then \
 		ARCH=$$(uname -m); \
 		if [ "$$ARCH" = "x86_64" ]; then DOCKER_ARCH="x86_64"; \
 		elif [ "$$ARCH" = "aarch64" ] || [ "$$ARCH" = "arm64" ]; then DOCKER_ARCH="aarch64"; \
 		else echo "Unsupported architecture: $$ARCH"; exit 1; fi; \
 		echo "Downloading static Docker CLI for $$DOCKER_ARCH..."; \
-		mkdir -p bin/.tmp; \
-		curl -f -sSL "https://download.docker.com/linux/static/stable/$$DOCKER_ARCH/docker-24.0.9.tgz" | tar xz -C bin/.tmp; \
-		cp bin/.tmp/docker/docker ./bin/docker; \
-		rm -rf bin/.tmp; \
-		chmod +x ./bin/docker; \
+		mkdir -p "$(OPENCLAW_BIN_DIR)/.tmp"; \
+		curl -f -sSL "https://download.docker.com/linux/static/stable/$$DOCKER_ARCH/docker-24.0.9.tgz" | tar xz -C "$(OPENCLAW_BIN_DIR)/.tmp"; \
+		cp "$(OPENCLAW_BIN_DIR)/.tmp/docker/docker" "$(OPENCLAW_BIN_DIR)/docker"; \
+		rm -rf "$(OPENCLAW_BIN_DIR)/.tmp"; \
+		chmod +x "$(OPENCLAW_BIN_DIR)/docker"; \
 	fi
 
-# ENFORCED ORDERING: Prevent Docker Compose from mounting bin/docker as a directory before pre-up creates the file
-.state_recreate: pre-up
-
 post-up:
-	@date +%Y%m%d-%H%M%S > .start
+	@mkdir -p "$(SERVICE_STATE_DIR)"
+	@date +%Y%m%d-%H%M%S > "$(START_STAMP)"
 
 post-check-status:
 	@echo "Bypassing GUI healthcheck until native configuration is established." > verification.log
@@ -60,40 +61,29 @@ post-check-status:
 clean-state:: clean-local-state
 
 clean-local-state:
-	@echo "[$(SERVICE_TITLE)] Wiping and Archiving local application state..."
-	@if [ -d config ]; then \
-		if [ -f .start ]; then START_TIME=$$(cat .start); else START_TIME=$$(date +%Y%m%d-%H%M%S); fi; \
-		DEST="$(EXTERNAL_DRIVE_PATH)/metaclaw-archive/config-$$START_TIME"; \
-		if [ -d "$$DEST" ]; then \
-			echo "FATAL: Archive directory $$DEST already exists."; \
-			exit 1; \
+	@echo "[$(SERVICE_TITLE)] Wiping and archiving evacuated application state..."
+	@for cfg_dir in "$(OPENCLAW_CONFIG_DIR)" "$(SERVICE_SRC_DIR)/config"; do \
+		if [ -d "$$cfg_dir" ]; then \
+			if [ -f "$(START_STAMP)" ]; then START_TIME=$$(cat "$(START_STAMP)"); elif [ -f "$(SERVICE_SRC_DIR)/.start" ]; then START_TIME=$$(cat "$(SERVICE_SRC_DIR)/.start"); else START_TIME=$$(date +%Y%m%d-%H%M%S); fi; \
+			DEST="$(EXTERNAL_DRIVE_PATH)/metaclaw-archive/config-$$START_TIME"; \
+			echo "[$(SERVICE_TITLE)] Archiving $$cfg_dir to $$DEST..."; \
+			mkdir -p "$(EXTERNAL_DRIVE_PATH)/metaclaw-archive"; \
+			PARENT_MNT=$$(dirname "$$cfg_dir"); \
+			docker run --rm -v "$$PARENT_MNT":/mnt -v "$(EXTERNAL_DRIVE_PATH)/metaclaw-archive":/archive alpine sh -c "cp -a /mnt/config /archive/config-$$START_TIME && rm -rf /mnt/config" 2>/dev/null || \
+			(sudo cp -a "$$cfg_dir" "$$DEST" && sudo rm -rf "$$cfg_dir") || true; \
 		fi; \
-		echo "[$(SERVICE_TITLE)] Archiving entire OpenClaw config directory to $$DEST..."; \
-		mkdir -p "$(EXTERNAL_DRIVE_PATH)/metaclaw-archive"; \
-		docker run --rm -v $(CURDIR):/mnt -v "$(EXTERNAL_DRIVE_PATH)/metaclaw-archive":/archive alpine sh -c "cp -a /mnt/config /archive/config-$$START_TIME && rm -rf /mnt/config" 2>/dev/null || \
-		(sudo cp -a config "$$DEST" && sudo rm -rf config) || true; \
-	fi
-	@echo "[$(SERVICE_TITLE)] Adjusting permissions to allow deletion of root-owned files..."
-	-@docker run --rm -v $(CURDIR):/mnt alpine sh -c "rm -rf /mnt/.openclaw_state /mnt/.start /mnt/seed-config.json /mnt/bin/docker" 2>/dev/null || sudo rm -rf .openclaw_state .start seed-config.json ./bin/docker 2>/dev/null || true
-	@rm -f index.html index.md
-	@rm -f $(FRAMEWORK_ROOT)/config
+	done
+	-@docker run --rm -v "$(SERVICE_STATE_DIR)":/mnt alpine sh -c "rm -rf /mnt/.openclaw_state /mnt/.start /mnt/seed-config.json /mnt/bin/docker" 2>/dev/null || rm -rf "$(SERVICE_STATE_DIR)/.openclaw_state" "$(START_STAMP)" "$(SERVICE_STATE_DIR)/seed-config.json" "$(OPENCLAW_BIN_DIR)/docker" 2>/dev/null || true
+	-@rm -rf "$(SERVICE_SRC_DIR)/.openclaw_state" "$(SERVICE_SRC_DIR)/.start" "$(SERVICE_SRC_DIR)/seed-config.json" "$(SERVICE_SRC_DIR)/bin/docker" "$(SERVICE_SRC_DIR)/index.html" "$(SERVICE_SRC_DIR)/index.md" "$(FRAMEWORK_ROOT)/config" 2>/dev/null || true
 	@echo "[$(SERVICE_TITLE)] Purging dynamically generated sandbox artifacts..."
 	@docker ps -a -q --filter "ancestor=openclaw-sandbox:bookworm-slim" | xargs -r docker rm -f || true
 	@docker ps -a -q --filter "name=openclaw-sandbox" | xargs -r docker rm -f || true
 	@docker rmi openclaw-sandbox:bookworm-slim 2>/dev/null || true
 
-# Apply target fixed to trigger symlink and pre-up before non-destructive reload
-apply:: symlink pre-up .state_recreate .state_restart
-	@if [ -f config/openclaw.json ]; then \
+apply:: symlink pre-up $(STATE_RECREATE_STAMP) $(STATE_RESTART_STAMP)
+	@if [ -f "$(OPENCLAW_CONFIG_DIR)/openclaw.json" ]; then \
 		echo "[$(SERVICE_TITLE)] Enforcing config patch on apply..."; \
 		$(MAKE) --no-print-directory patch; \
-	fi
-
-# Creates a human-friendly symlink from project root to service config
-symlink:
-	@if [ ! -L "$(FRAMEWORK_ROOT)/config" ]; then \
-		echo "Creating root symlink to $(SERVICE_TITLE) config..."; \
-		ln -s services/gateways/openclaw/config $(FRAMEWORK_ROOT)/config; \
 	fi
 
 patch:
@@ -101,8 +91,8 @@ patch:
 	@$(MAKE) --no-print-directory wait-healthy
 	@echo "[$(SERVICE_TITLE)] Healing legacy permissions on workspace extensions..."
 	@docker run --rm -v $(abspath $(METACLAW_WORKSPACE)):/workspace alpine chown -R $(shell id -u):$(shell id -g) /workspace/.openclaw/extensions 2>/dev/null || true
-	@echo "[$(SERVICE_TITLE)] Executing non-destructive config patch and Native Workspace Plugin deployment..."
-	@$(PYTHON_BIN) patch_routing.py
+	@echo "[$(SERVICE_TITLE)] Executing non-destructive config patch and plugin deployment..."
+	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/patch_routing.py"
 	@echo "[$(SERVICE_TITLE)] Force-killing gateway to prevent config overwrite on shutdown..."
 	@docker kill $(SERVICE_NAME) >/dev/null || true
 	@echo "[$(SERVICE_TITLE)] Starting gateway to apply patches and load config..."
@@ -111,7 +101,7 @@ patch:
 	@sleep 5
 	@if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
 		echo "[$(SERVICE_TITLE)] Configuring Tailscale Serve for secure HTTPS remote access..."; \
-		sudo tailscale serve --bg $(OPENCLAW_PORT) || true; \
+		sudo tailscale serve --bg $${OPENCLAW_PORT:-18789} || true; \
 	fi
 
 sync:
@@ -120,31 +110,29 @@ sync:
 	@echo "[$(SERVICE_TITLE)] Workspace cache hot-reloaded successfully."
 
 prep-instructions:
-	@echo "Compiling Markdown to HTML..."
-	@if [ -f index.md ]; then \
-		$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/compile_md.py -i index.md --html; \
+	@if [ -f "$(SERVICE_SRC_DIR)/index.md" ]; then \
+		mkdir -p "$(SERVICE_STATE_DIR)"; \
+		$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/compile_md.py -i "$(SERVICE_SRC_DIR)/index.md" --html -o "$(SERVICE_STATE_DIR)/index.html"; \
 	fi
-
-# ==============================================================================
-# USER INTERFACE TARGETS
-# ==============================================================================
 
 gui:
 	@echo "[$(SERVICE_TITLE)] Resolving access token and network layer..."
 	@TOKEN="$(OPENCLAW_GATEWAY_TOKEN)"; \
 	if [ -z "$$TOKEN" ]; then TOKEN="$(ACTIVE_PROXY_KEY)"; fi; \
 	if [ -z "$$TOKEN" ]; then TOKEN="metaclaw_secure_bypass_token"; fi; \
-	URL="http://127.0.0.1:$(OPENCLAW_PORT)/?token=$$TOKEN"; \
+	PORT_VAL="$${OPENCLAW_PORT:-18789}"; \
+	URL="http://127.0.0.1:$$PORT_VAL/?token=$$TOKEN"; \
 	if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
 		TS_DNS=$$(tailscale status --json | $(PYTHON_BIN) -c "import sys, json; print(json.load(sys.stdin).get('Self', {}).get('DNSName', '').rstrip('.'))"); \
 		if [ -n "$$TS_DNS" ]; then URL="https://$$TS_DNS/?token=$$TOKEN"; fi; \
 	fi; \
-	$(PYTHON_BIN) auto_approve.py "$$URL"
+	$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/auto_approve.py" "$$URL"
 
 gui-setup:
 	@echo "[$(SERVICE_TITLE)] Initiating one-time GUI infrastructure setup..."
 	@$(MAKE) --no-print-directory wait-healthy
-	@if ! curl -fsS "http://127.0.0.1:$(OPENCLAW_PORT)/healthz" > /dev/null 2>&1; then \
+	@PORT_VAL="$${OPENCLAW_PORT:-18789}"; \
+	if ! curl -fsS "http://127.0.0.1:$$PORT_VAL/healthz" > /dev/null 2>&1; then \
 		echo "[$(SERVICE_TITLE)] Connection refused. Executing state reconciliation..."; \
 		$(MAKE) --no-print-directory patch; \
 		$(MAKE) --no-print-directory wait-healthy; \
@@ -171,6 +159,3 @@ gui-status:
 tui:
 	@echo "[$(SERVICE_TITLE)] Attaching to interactive terminal..."
 	@docker exec -it $(SERVICE_NAME) openclaw tui
-
-tst:
-	curl -f -sSL "https://download.docker.com/linux/static/stable/$$DOCKER_ARCH/docker-24.0.9.tgz" | tar xz -C bin/.tmp

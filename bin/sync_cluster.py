@@ -1,77 +1,134 @@
+#!/usr/bin/env python3
+"""Zero-CWD CLI synchronizing state/agent/profile.json across cluster nodes."""
+
+import argparse
+import getpass
 import json
 import os
-import subprocess
-import argparse
+from pathlib import Path
+import shlex
 import socket
+import subprocess
+import sys
+from typing import Optional, Sequence
 
-def _get_ip_address():
-  """Retrieves the primary LAN IP address or Tailscale IP."""
-  try:
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.connect(("8.8.8.8", 80))
-    ip = s.getsockname()[0]
-    s.close()
-    return ip
-  except Exception:
-    return "127.0.0.1"
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_AGENT_ROOT = _SCRIPT_DIR.parent
+for _py_dir in (
+    _AGENT_ROOT / "lib" / "python",
+    _AGENT_ROOT.parent / "core" / "lib" / "python",
+):
+    if _py_dir.is_dir() and str(_py_dir) not in sys.path:
+        sys.path.insert(0, str(_py_dir))
 
-def main():
-  parser = argparse.ArgumentParser(description="Synchronize profile.json across the MetaClaw cluster via rsync.")
-  parser.add_argument('--dry-run', action='store_true', help="Print the rsync commands without executing them.")
-  args = parser.parse_args()
+from mxy.agent import core  # HostPaths  # noqa: E402
 
-  profile_path = "profile.json"
-  if not os.path.exists(profile_path):
-    print("[Cluster Sync] ERROR: profile.json not found. Run 'python bin/sysprofile.py' to generate one.")
-    return
 
-  with open(profile_path, 'r') as f:
+def getLocalIp() -> str:
+    """Return primary outbound IPv4 address or 127.0.0.1 fallback."""
     try:
-      profile = json.load(f)
-    except json.JSONDecodeError:
-      print("[Cluster Sync] ERROR: profile.json is corrupted.")
-      return
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("8.8.8.8", 80))
+        ip_addr = str(sock.getsockname()[0])
+        sock.close()
+        return ip_addr
+    except OSError:
+        return "127.0.0.1"
 
-  local_ip = _get_ip_address()
-  local_hostname = socket.gethostname()
 
-  # Determine the absolute path of the framework root so we can sync to the same path on remote hosts.
-  # Assuming uniform directory structures across cluster nodes.
-  repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+def buildParser() -> argparse.ArgumentParser:
+    """Build zero-CWD CLI argument parser for sync_cluster.py."""
+    parser = argparse.ArgumentParser(
+        description="Synchronize state/agent/profile.json across cluster nodes."
+    )
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional explicit override path to profile.json.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print rsync commands without executing them.",
+    )
+    return parser
 
-  target_nodes = []
-  for node in profile.get("nodes", []):
-    node_ip = node.get("hardware", {}).get("ip_address")
-    node_hostname = node.get("hostname")
 
-    # Do not sync to ourselves
-    if node_ip and node_ip != "127.0.0.1" and node_ip != local_ip and node_hostname != local_hostname:
-      target_nodes.append(node_ip)
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Rsync evacuated profile.json to ~/state/agent/ across remote nodes."""
+    args = buildParser().parse_args(argv)
+    agent_root = core.HostPaths.inferAgentRoot(__file__)
+    profile_path = core.HostPaths.resolveProfilePath(
+        agent_root, profile_path=args.profile
+    )
+    if not profile_path.is_file():
+        print(
+            f"[Cluster Sync] ERROR: profile.json not found at {profile_path}. "
+            "Run bin/sysprofile.py first."
+        )
+        return 1
 
-  if not target_nodes:
-    print("[Cluster Sync] No remote nodes found in profile.json. Nothing to sync.")
-    return
+    try:
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    except ValueError:
+        print("[Cluster Sync] ERROR: profile.json is corrupted.")
+        return 1
 
-  user = os.environ.get("USER")
+    local_ip = getLocalIp()
+    local_host = socket.gethostname()
+    default_user = os.environ.get("USER") or getpass.getuser()
+    ssh_key = Path.home() / ".ssh" / "id_ed25519_metaesque"
+    ssh_parts = ["ssh", "-o", "StrictHostKeyChecking=no", "-o", "LogLevel=ERROR"]
+    if ssh_key.is_file():
+        ssh_parts.extend(["-i", str(ssh_key)])
+    ssh_expr = " ".join(shlex.quote(p) for p in ssh_parts)
 
-  print(f"[Cluster Sync] Initiating rsync push from Master Node ({local_hostname})...")
+    targets: list[tuple[str, str]] = []
+    for node in profile.get("nodes", []):
+        node_ip = str((node.get("hardware") or {}).get("ip_address") or "")
+        node_host = str(node.get("hostname") or "")
+        node_user = str(node.get("ssh_user") or default_user)
+        if (
+            node_ip
+            and node_ip not in ("127.0.0.1", local_ip)
+            and node_host != local_host
+        ):
+            targets.append((node_user, node_ip))
 
-  for ip in set(target_nodes):
-    # rsync -avz profile.json user@ip:/path/to/repo/
-    target_dest = f"{user}@{ip}:{repo_root}/"
-    cmd = ["rsync", "-avz", profile_path, target_dest]
+    if not targets:
+        print("[Cluster Sync] No remote nodes found in profile.json.")
+        return 0
 
-    if args.dry_run:
-      print(f"[DRY RUN] Would execute: {' '.join(cmd)}")
-    else:
-      print(f"  -> Syncing to {ip}...")
-      try:
-        subprocess.run(cmd, check=True)
-        print(f"  -> SUCCESS: Synced to {ip}")
-      except subprocess.CalledProcessError as e:
-        print(f"  -> FAILED: Could not sync to {ip}. Ensure SSH keys are configured. Error: {e}")
+    remote_rsync = (
+        "mkdir -p ~/state/agent && "
+        "rm -f ~/workspace/src/projects/agent/profile.json ~/repo/profile.json && "
+        "rsync"
+    )
+    print(f"[Cluster Sync] Pushing {profile_path} from {local_host}...")
+    for user, ip_addr in sorted(set(targets)):
+        cmd = [
+            "rsync",
+            "-avz",
+            "-e",
+            ssh_expr,
+            f"--rsync-path={remote_rsync}",
+            str(profile_path),
+            f"{user}@{ip_addr}:~/state/agent/profile.json",
+        ]
+        if args.dry_run:
+            print(f"[DRY RUN] {' '.join(cmd)}")
+            continue
+        print(f"  -> Syncing to {ip_addr}...")
+        try:
+            subprocess.run(cmd, check=True)
+            print(f"  -> SUCCESS: Synced to {ip_addr}")
+        except subprocess.CalledProcessError as exc:
+            print(f"  -> FAILED: Could not sync to {ip_addr}: {exc}")
+            return 1
 
-  print("[Cluster Sync] Complete. Remember to run 'make apply' on the remote nodes to enact the state change.")
+    print("[Cluster Sync] Complete. Run 'make cluster-apply' to enact changes.")
+    return 0
+
 
 if __name__ == "__main__":
-  main()
+    raise SystemExit(main())

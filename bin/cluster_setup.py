@@ -110,39 +110,39 @@ def scp_remote(ip_address, ssh_user, key_filename, src, dst):
     return subprocess.run(scp_cmd, capture_output=True, text=True)
 
 def profile_remote_hardware(ip_address, ssh_user, key_filename):
-    """
-    Executes Phase 2 Interrogation via native SSH, bootstrapping the remote
-    Python environment and invoking the remote sysprofile.py script.
-    """
+    """Interrogate remote hardware over SSH via remote sysprofile.py."""
+    remote_cd = (
+        "if [ -d ~/workspace/src/projects/agent ]; then "
+        "cd ~/workspace/src/projects/agent; else cd ~/repo; fi"
+    )
     try:
         print(f"  -> Connecting to {ssh_user}@{ip_address} via native SSH...")
-
         print("  -> Bootstrapping remote Python environment...")
-        run_remote(ip_address, ssh_user, key_filename, "cd ~/repo && make -C bin install-code > /dev/null 2>&1", hide=True)
-
-        print("  -> Syncing local sysprofile.py to remote node...")
-        sysprofile_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sysprofile.py")
-        scp_remote(ip_address, ssh_user, key_filename, sysprofile_path, "repo/bin/sysprofile.py")
-
+        run_remote(
+            ip_address,
+            ssh_user,
+            key_filename,
+            f"{remote_cd} && make -C bin install-code > /dev/null 2>&1",
+            hide=True,
+        )
         print("  -> Executing remote sysprofile.py...")
-        # Use a python one-liner over SSH to import the remote sysprofile module and dump the dict
-        cmd = """cd ~/repo && bin/.venv/bin/python -c "import sys; sys.path.insert(0, 'bin'); import sysprofile; import json; print(json.dumps(sysprofile.platform_details()))" """
+        cmd = (
+            f"{remote_cd} && bin/.venv/bin/python -c "
+            '"import sys, json; sys.path.insert(0, \'bin\'); '
+            'import sysprofile; print(json.dumps(sysprofile.platform_details()))"'
+        )
         res = run_remote(ip_address, ssh_user, key_filename, cmd, hide=True)
-
         if res.returncode != 0:
-            raise Exception(res.stderr.strip())
-
-        hw_details = json.loads(res.stdout.strip())
-        return hw_details
-
-    except Exception as e:
-        print(f"  -> FATAL: Remote interrogation failed: {e}")
+            raise RuntimeError(res.stderr.strip())
+        return json.loads(res.stdout.strip())
+    except Exception as exc:
+        print(f"  -> FATAL: Remote interrogation failed: {exc}")
         print("  -> Falling back to default baseline estimations.")
         return {
             "os": "Linux",
             "architecture": "x86_64",
             "ip_address": ip_address,
-            "tailscale_active": True
+            "tailscale_active": True,
         }
 
 def get_tailscale_ip(target_hostname):
@@ -199,8 +199,8 @@ def configure_env_secrets(profile, ssh_key=None):
     import string
 
     print("\n[Phase 4] Configuring Global Secrets (0600 SecretStore)...")
-    agent_root, core = _load_agent_core()
-    store = core.SecretStore(agent_root=agent_root)
+    agent_root, core_mod = _load_agent_core()
+    store = core_mod.SecretStore(agent_root=agent_root)
 
     litellm_dir = agent_root / "services" / "proxies" / "litellm"
     env_data = store.loadScope(litellm_dir, migrate_legacy=True, delete_legacy=True)
@@ -231,6 +231,10 @@ def configure_env_secrets(profile, ssh_key=None):
         ts_data["TAILSCALE_AUTHKEY"] = ts_key
         store.saveScope(ts_dir, ts_data, remove_legacy=True)
 
+    remote_cd = (
+        "if [ -d ~/workspace/src/projects/agent ]; then "
+        "cd ~/workspace/src/projects/agent; else cd ~/repo; fi"
+    )
     local_host = socket.gethostname()
     for node in profile.get("nodes", []):
         if node.get("hostname") == local_host or node.get("tier") not in (2, 4):
@@ -239,8 +243,8 @@ def configure_env_secrets(profile, ssh_key=None):
         user = node.get("ssh_user") or os.environ.get("USER") or "metaclaw"
         print(f"  -> Pushing 0600 secrets to {node['hostname']} ({ip})...")
         proxy_cmd = (
-            "python3 ~/repo/bin/env_instantiate.py "
-            "--dir ~/repo/services/proxies/litellm "
+            f"{remote_cd} && python3 ./bin/env_instantiate.py "
+            "--dir ./services/proxies/litellm "
             f"--set {shlex.quote('ACTIVE_PROXY_KEY=' + str(active_key))} "
             f"--set {shlex.quote('GEMINI_API_KEY=' + str(gemini_key))}"
         )
@@ -249,8 +253,8 @@ def configure_env_secrets(profile, ssh_key=None):
             print(f"  -> WARNING: Failed to push Proxy secrets: {res.stderr}")
         if ts_key:
             ts_cmd = (
-                "python3 ~/repo/bin/env_instantiate.py "
-                "--dir ~/repo/services/networks/tailscale "
+                f"{remote_cd} && python3 ./bin/env_instantiate.py "
+                "--dir ./services/networks/tailscale "
                 f"--set {shlex.quote('TAILSCALE_AUTHKEY=' + str(ts_key))}"
             )
             res_ts = run_remote(ip, user, ssh_key, ts_cmd, hide=True)
@@ -354,20 +358,37 @@ def _prompt_service_delegation(profile, compute_hosts):
 
 
 def _broadcast_and_run_setup(agent_root, profile, profile_path, tier_choice, ssh_key):
-    """Broadcast profile.json, sync 0600 secrets, and execute node_setup."""
+    """Broadcast state/agent/profile.json, sync secrets, and run node_setup."""
     local_host = socket.gethostname()
     default_user = os.environ.get("USER") or "metaclaw"
+    remote_cd = (
+        "if [ -d ~/workspace/src/projects/agent ]; then "
+        "cd ~/workspace/src/projects/agent; else cd ~/repo; fi"
+    )
     if tier_choice == "2":
         print("\n[Phase 3] Broadcasting unified profile.json to all cluster nodes...")
         for node in profile.get("nodes", []):
             if node["hostname"] != local_host:
                 ip = node["hardware"]["ip_address"]
                 user = node.get("ssh_user") or default_user
-                res = scp_remote(ip, user, ssh_key, str(profile_path), "repo/profile.json")
+                run_remote(
+                    ip,
+                    user,
+                    ssh_key,
+                    "mkdir -p ~/state/agent && "
+                    "rm -f ~/workspace/src/projects/agent/profile.json ~/repo/profile.json",
+                    hide=True,
+                )
+                res = scp_remote(
+                    ip, user, ssh_key, str(profile_path), "state/agent/profile.json"
+                )
                 if res.returncode == 0:
                     print(f"  -> Successfully pushed to {node['hostname']}.")
                 else:
-                    print(f"  -> WARNING: Failed to push to {node['hostname']}: {res.stderr}")
+                    print(
+                        f"  -> WARNING: Failed to push to {node['hostname']}: "
+                        f"{res.stderr}"
+                    )
 
     configure_env_secrets(profile, ssh_key)
     print("\n[Phase 5] Executing local and remote cluster setup tasks...")
@@ -381,7 +402,10 @@ def _broadcast_and_run_setup(agent_root, profile, profile_path, tier_choice, ssh
         if node["hostname"] != local_host:
             ip = node["hardware"]["ip_address"]
             user = node.get("ssh_user") or default_user
-            cmd = "cd ~/repo && PYTHONPATH=. bin/.venv/bin/python bin/node_setup.py && make setup-local"
+            cmd = (
+                f"{remote_cd} && PYTHONPATH=. bin/.venv/bin/python bin/node_setup.py "
+                "&& make setup-local"
+            )
             res = run_remote(ip, user, ssh_key, cmd, hide=False, prefix=node["hostname"])
             if res.returncode != 0:
                 print(f"  -> WARNING: Remote setup failed on {node['hostname']}.")
@@ -403,7 +427,7 @@ def main(argv=None):
     print("==================================================")
     print(" MetaClaw Distributed Cluster Setup Engine")
     print("==================================================")
-    agent_root, _core = _load_agent_core()
+    agent_root, core_mod = _load_agent_core()
     local_host = socket.gethostname()
     local_hw = sysprofile.platform_details()
     ts_ip = get_local_tailscale_ip()
@@ -411,10 +435,19 @@ def main(argv=None):
         local_hw["ip_address"] = ts_ip
         local_hw["tailscale_active"] = True
 
-    print(f"\n[Master] Profiling orchestrator node '{local_host}' ({local_hw['ip_address']})...")
+    print(
+        f"\n[Master] Profiling orchestrator node '{local_host}' "
+        f"({local_hw['ip_address']})..."
+    )
     default_hl = "y" if local_hw.get("tailscale_active") else "n"
-    hl_in = input(f"Is orchestrator node '{local_host}' running headless? [{default_hl}]: ").strip().lower()
-    local_hw["headless"] = True if hl_in in ("y", "yes") else (False if hl_in in ("n", "no") else default_hl == "y")
+    hl_in = input(
+        f"Is orchestrator node '{local_host}' running headless? [{default_hl}]: "
+    ).strip().lower()
+    local_hw["headless"] = (
+        True
+        if hl_in in ("y", "yes")
+        else (False if hl_in in ("n", "no") else default_hl == "y")
+    )
 
     profile = {
         "cluster_id": "metaclaw-cluster-centralized",
@@ -461,9 +494,12 @@ def main(argv=None):
         ["cost", "safety", "resources"],
         profile.get("service_routing"),
     )
-    profile_path = agent_root / "profile.json"
+    profile_path = core_mod.HostPaths.resolveAgentStateDir(agent_root) / "profile.json"
+    profile_path.parent.mkdir(parents=True, exist_ok=True)
     profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
-    print("\nSUCCESS: Idempotent profile.json compiled successfully.")
+    if (agent_root / "profile.json") != profile_path:
+        (agent_root / "profile.json").unlink(missing_ok=True)
+    print(f"\nSUCCESS: Idempotent profile.json compiled at {profile_path}.")
     _broadcast_and_run_setup(agent_root, profile, profile_path, tier_choice, ssh_key)
     print("\nCluster configuration complete. Proceed by running: make wizard-cluster")
 

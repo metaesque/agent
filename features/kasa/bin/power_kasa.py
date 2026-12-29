@@ -92,7 +92,10 @@ def emit_hardware_metadata(devices: Mapping[str, Any]) -> None:
 def is_control_plane() -> bool:
     """Return True when the current machine hosts the cluster control plane."""
     agent_root = core.HostPaths.inferAgentRoot(__file__)
-    profile_path = agent_root / "profile.json"
+    profile_path = core.HostPaths.resolveProfilePath(agent_root)
+    hostfs_prof = Path(f"/hostfs{profile_path}")
+    if not profile_path.is_file() and hostfs_prof.is_file():
+        profile_path = hostfs_prof
     if not profile_path.is_file():
         return True
 

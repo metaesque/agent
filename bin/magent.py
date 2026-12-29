@@ -57,6 +57,7 @@ def buildParser() -> argparse.ArgumentParser:
     lines = [
         "Available subcommands:",
         "  doctor        Inspect zero-CWD HostPaths, secrets root, and node state.",
+        "  secrets       Encrypt or restore mode 0600 SecretStore scopes via age.",
     ]
     for sub_name, (_script, summary_txt) in SUBCOMMAND_SCRIPTS.items():
         lines.append(f"  {sub_name:<12}  {summary_txt}")
@@ -76,7 +77,10 @@ def buildParser() -> argparse.ArgumentParser:
         nargs="?",
         default=None,
         metavar="SUBCOMMAND",
-        help="Target subcommand (doctor, status, pull, setup, orchestrate, env, todo).",
+        help=(
+            "Target subcommand (doctor, secrets, status, pull, setup, "
+            "orchestrate, env, todo)."
+        ),
     )
     parser.add_argument(
         "args",
@@ -90,6 +94,7 @@ def collectDoctorReport(agent_root: Path) -> Dict[str, Any]:
     """Build zero-CWD HostPaths and local readiness dictionary for agent_root."""
     resolved = Path(agent_root).expanduser().resolve()
     venv_py = resolved / "bin" / ".venv" / "bin" / "python"
+    prof_path = core.HostPaths.resolveProfilePath(resolved)
     checks = {
         "project_json": (resolved / "project.json").is_file(),
         "planes_json": (resolved / ".planes.json").is_file(),
@@ -106,8 +111,10 @@ def collectDoctorReport(agent_root: Path) -> Dict[str, Any]:
         "external_dir": str(core.HostPaths.resolveExternalDir(resolved)),
         "secrets_dir": str(core.HostPaths.resolveSecretsDir()),
         "state_dir": str(core.HostPaths.resolveStateDir(resolved)),
+        "agent_state_dir": str(core.HostPaths.resolveAgentStateDir(resolved)),
+        "profile_path": str(prof_path),
         "nested_in_projects": core.HostPaths.isNestedInProjects(resolved),
-        "profile_present": (resolved / "profile.json").is_file(),
+        "profile_present": prof_path.is_file(),
         "venv_present": venv_py.is_file(),
         "checks": checks,
     }
@@ -140,6 +147,8 @@ def runDoctor(agent_root: Path, argv: Sequence[str]) -> int:
         "external_dir",
         "secrets_dir",
         "state_dir",
+        "agent_state_dir",
+        "profile_path",
         "nested_in_projects",
         "profile_present",
         "venv_present",
@@ -147,6 +156,106 @@ def runDoctor(agent_root: Path, argv: Sequence[str]) -> int:
         print(f"  {key:<19} : {report[key]}")
     return 0 if report["ok"] else 1
 
+def buildSecretsParser() -> argparse.ArgumentParser:
+    """Build zero-CWD argument parser for magent secrets backup and restore."""
+    sec_parser = argparse.ArgumentParser(
+        prog="magent secrets",
+        description="Backup or restore mode 0600 SecretStore scopes via age.",
+    )
+    sub = sec_parser.add_subparsers(dest="action", required=True)
+
+    b_cmd = sub.add_parser(
+        "backup",
+        help="Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.",
+    )
+    b_cmd.add_argument(
+        "-r",
+        "--recipient",
+        default=None,
+        help="Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).",
+    )
+    b_cmd.add_argument(
+        "-R",
+        "--recipients-file",
+        default=None,
+        help="Path to age recipients file (or METACLAW_AGE_RECIPIENTS_FILE).",
+    )
+    b_cmd.add_argument(
+        "-o",
+        "--archive",
+        default=None,
+        help="Override destination secrets.age path outside tracked repo.",
+    )
+    b_cmd.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON backup summary.",
+    )
+
+    r_cmd = sub.add_parser(
+        "restore",
+        help="Decrypt secrets.age back into mode 0600 SecretStore scopes.",
+    )
+    r_cmd.add_argument(
+        "-i",
+        "--identity",
+        default=None,
+        help="Path to age private identity key (defaults to ~/.config/mxy/agent/age.key).",
+    )
+    r_cmd.add_argument(
+        "-a",
+        "--archive",
+        default=None,
+        help="Override source secrets.age path.",
+    )
+    r_cmd.add_argument(
+        "--no-overwrite",
+        action="store_true",
+        help="Preserve existing local mode 0600 scope files without overwriting.",
+    )
+    r_cmd.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON restore summary.",
+    )
+    return sec_parser
+
+
+def runSecrets(agent_root: Path, argv: Sequence[str]) -> int:
+    """Execute age-encrypted SecretStore backup or restore subcommands."""
+    sec_parser = buildSecretsParser()
+    if not argv or argv[0] in ("-h", "--help"):
+        sec_parser.print_help()
+        return 0
+    parsed = sec_parser.parse_args(list(argv))
+    store = core.SecretStore(agent_root=agent_root)
+    try:
+        if parsed.action == "backup":
+            res = store.backupArchive(
+                recipient=parsed.recipient,
+                recipients_file=parsed.recipients_file,
+                archive_path=parsed.archive,
+            )
+            verb = "Backed up"
+        else:
+            res = store.restoreArchive(
+                identity_file=parsed.identity,
+                archive_path=parsed.archive,
+                overwrite=(not bool(parsed.no_overwrite)),
+            )
+            verb = "Restored"
+    except (FileNotFoundError, ValueError, RuntimeError) as exc:
+        sys.stderr.write(f"FATAL: {exc}\n")
+        return 1
+
+    if parsed.json:
+        print(json.dumps(res, indent=2))
+    else:
+        print(
+            f"[OK] {verb} {res['count']} SecretStore scope(s) "
+            f"({res['archive_path']})."
+        )
+    return 0
 
 def dispatchScript(
     agent_root: Path, subcommand: str, forwarded: Sequence[str]
@@ -225,6 +334,8 @@ def runCli(argv: Optional[Sequence[str]] = None) -> int:
         forwarded = forwarded[1:]
     if subcommand == "doctor":
         return runDoctor(agent_root, forwarded)
+    if subcommand == "secrets":
+        return runSecrets(agent_root, forwarded)
     if subcommand in SUBCOMMAND_SCRIPTS:
         return dispatchScript(agent_root, subcommand, forwarded)
     sys.stderr.write(

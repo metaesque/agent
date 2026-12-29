@@ -383,9 +383,9 @@ def main():
   require_wan, is_headless, order_prefs = _resolve_flags_and_order(args)
 
   agent_root = core.HostPaths.inferAgentRoot(__file__)
-  profile_path = agent_root / "profile.json"
-  if profile_path.is_file():
-    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+  existing_prof = core.HostPaths.resolveProfilePath(agent_root)
+  if existing_prof.is_file():
+    profile = json.loads(existing_prof.read_text(encoding="utf-8"))
   else:
     profile = {
       "cluster_id": f"metaclaw-cluster-{str(uuid.uuid4())[:8]}",
@@ -405,7 +405,11 @@ def main():
     is_headless,
     order_prefs,
   )
-  profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+  state_prof = core.HostPaths.resolveAgentStateDir(agent_root) / "profile.json"
+  state_prof.parent.mkdir(parents=True, exist_ok=True)
+  state_prof.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+  if (agent_root / "profile.json") != state_prof:
+    (agent_root / "profile.json").unlink(missing_ok=True)
 
   print(
     f"\n[Profile] Node '{hostname}' registered as Tier {tier} "
@@ -420,7 +424,7 @@ def main():
   prefs_str = " > ".join(p.capitalize() for p in order_prefs)
   print(f"[Profile] Priorities set to: {prefs_str}")
   print(
-    "[Profile] Cluster state updated in profile.json.\n"
+    f"[Profile] Cluster state updated in {state_prof}.\n"
     "Run 'make apply' or 'make wizard' to enact changes."
   )
 

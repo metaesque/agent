@@ -10,16 +10,26 @@ import sys
 from typing import Any, List, Mapping, Optional, Sequence
 import urllib.parse
 
-_AGENT_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_AGENT_ROOT = _SCRIPT_DIR.parent
+for _py_dir in (
+    _AGENT_ROOT / "lib" / "python",
+    _AGENT_ROOT.parent / "core" / "lib" / "python",
+):
+    if _py_dir.is_dir() and str(_py_dir) not in sys.path:
+        sys.path.insert(0, str(_py_dir))
+
+from mxy.agent import core  # HostPaths, SecretStore  # noqa: E402
+
 DEFAULT_DB_URL = (
-    "postgresql://litellm_app:change_me_to_AUTO_PASSWORD@localhost:5432/litellm_db"
+    "postgresql://litellm_app:change_me_to_AUTO_PASSWORD@127.0.0.1:5432/litellm_db"
 )
 
 
 def buildParser() -> argparse.ArgumentParser:
     """Build zero-CWD argument parser for LiteLLM PostgreSQL spend analysis."""
     parser = argparse.ArgumentParser(
-        description="Analyze LiteLLM spend logs from the PostgreSQL relational database."
+        description="Analyze LiteLLM spend logs from the PostgreSQL database."
     )
     parser.add_argument(
         "--spend",
@@ -42,14 +52,19 @@ def buildParser() -> argparse.ArgumentParser:
 
 
 def _loadDotenvFiles(agent_root: Path) -> None:
-    """Load root, proxy, and postgres .env files without CWD dependency."""
-    rel_paths = (
-        ".env",
-        "services/proxies/litellm/.env",
-        "services/reldbs/postgres/.env",
-    )
-    for rel in rel_paths:
-        env_file = agent_root / rel
+    """Load evacuated state/agent dotenvs and SecretStore scopes."""
+    state_root = core.HostPaths.resolveAgentStateDir(agent_root)
+    pg_dir = agent_root / "services" / "reldbs" / "postgres"
+    prx_dir = agent_root / "services" / "proxies" / "litellm"
+
+    for env_file in (
+        state_root / "services" / "reldbs" / "postgres" / ".env",
+        state_root / "services" / "proxies" / "litellm" / ".env",
+        state_root / ".env",
+        pg_dir / ".env",
+        prx_dir / ".env",
+        agent_root / ".env",
+    ):
         if not env_file.is_file():
             continue
         for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -61,16 +76,24 @@ def _loadDotenvFiles(agent_root: Path) -> None:
             if clean_k and clean_k not in os.environ:
                 os.environ[clean_k] = val.strip().strip("\"'")
 
+    store = core.SecretStore(agent_root=agent_root)
+    for scope_dir in (pg_dir, prx_dir, agent_root):
+        for key, val in store.loadScope(scope_dir).items():
+            if key not in os.environ and val is not None:
+                os.environ[str(key)] = str(val)
+
 
 def _resolveSafeDbUrl(agent_root: Path) -> str:
-    """Resolve and URL-encode localhost PostgreSQL connection string."""
+    """Resolve and URL-encode loopback PostgreSQL connection string."""
     _loadDotenvFiles(agent_root)
-    raw_url = (
+    raw_url = os.path.expandvars(
         os.environ.get("ACTIVE_RELDB_URL_PROXY")
         or os.environ.get("DATABASE_URL")
         or DEFAULT_DB_URL
     )
-    host_url = raw_url.replace("active-reldb", "localhost")
+    host_url = raw_url.replace("active-reldb", "127.0.0.1").replace(
+        "@localhost:", "@127.0.0.1:"
+    )
     try:
         scheme, rest = host_url.split("://", 1)
         creds, target = rest.rsplit("@", 1)
@@ -120,6 +143,7 @@ def _emitSpendRows(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Connect to LiteLLM PostgreSQL database and report requested spend window."""
     args = buildParser().parse_args(argv)
+    agent_root = core.HostPaths.inferAgentRoot(__file__)
     try:
         import psycopg2
         import psycopg2.extras
@@ -129,13 +153,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         return 1
 
-    safe_db_url = _resolveSafeDbUrl(_AGENT_ROOT)
+    safe_db_url = _resolveSafeDbUrl(agent_root)
     try:
         conn = psycopg2.connect(safe_db_url)
         cursor = conn.cursor(cursor_factory=psycopg2.extras.DictCursor)
     except Exception as exc:
         sys.stderr.write(
-            f"FATAL: Could not connect to PostgreSQL at {safe_db_url}\nError: {exc}\n"
+            f"FATAL: Could not connect to PostgreSQL.\nError: {exc}\n"
         )
         return 1
 

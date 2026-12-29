@@ -1,9 +1,12 @@
-WORKSPACE.files: .FORCE
-	cd ..; find ../workspace/agents -name '*.md' -o -name '*.yaml' | sort > docs/WORKSPACE.files
+AGENT_ROOT := $(abspath $(CURDIR)/..)
+
+.PHONY: wksplist txt FORCE
+
+wksplist: FORCE
+	@$(MAKE) --no-print-directory -C "$(AGENT_ROOT)" wksplist
 
 txt: ../tmp/workspace.txt
-../tmp/workspace.txt: WORKSPACE.files
-	cd ..; bin/.venv/bin/python bin/newcode.py --setup=docs/WORKSPACE.files > tmp/workspace.txt
+../tmp/workspace.txt: FORCE
+	@$(MAKE) --no-print-directory -C "$(AGENT_ROOT)" wksp
 
-.FORCE:
-
+FORCE:

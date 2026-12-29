@@ -9,10 +9,10 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent customize** - Configure routing strategy and host directories interactively
 - **make -C agent install-docker** - Install Docker Engine or OrbStack on the local host
 - **make -C agent setup** - Profile cluster hardware, assign providers, and push secrets
-- **make -C agent setup-local** - Instantiate .env files across active local services
+- **make -C agent setup-local** - Instantiate state .env files across active local services
 - **make -C agent wizard-cluster** - Deploy wizard-batch sequentially across all cluster nodes
-- **make -C agent symlinks** - Reconcile service provider symlinks, secrets, and .env.cluster
-- **make -C agent sync-cluster** - Rsync local profile.json across remote cluster nodes
+- **make -C agent symlinks** - Reconcile service provider symlinks, secrets, and state/.env.cluster
+- **make -C agent sync-cluster** - Rsync state/agent/profile.json across remote cluster nodes
 - **make -C agent pushcfg-%** (pattern) - Rsync local METACLAW_CONFIG directory via HostPaths to host $*
 - **make -C agent pull** - Fast-forward Git repos, sync config, and verify cluster SHA parity
 - **make -C agent pullcfg** - Fetch remote node hardware JSON state into METACLAW_CONFIG
@@ -32,14 +32,14 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent logs** - Tail recent logs from Gateway, LiteLLM, Ollama, Fluent Bit, and Telegraf
 - **make -C agent wizard** - Run interactive step-by-step service deployment wizard
 - **make -C agent wizard-batch** - Run unattended batch service deployment sequence
-- **make -C agent docs** - Compile root HTML documentation when index.md is present
+- **make -C agent docs** - Compile root HTML documentation into state/agent when index.md exists
 - **make -C agent wizard-run**
 - **make -C agent clean-state** - Delete ephemeral service flags, rendered HTML, and verification logs
 - **make -C agent clean-state-halt**
 - **make -C agent factory-reset** - Default soft reset preserving SecretStore and external data
 - **make -C agent halt** - Shut down workloads while keeping observability and Tailscale active
-- **make -C agent factory-reset-soft** - Tear down all services and .env files while preserving SecretStore
-- **make -C agent factory-reset-hard** - Destroy containers, volumes, profile.json, and local .venv
+- **make -C agent factory-reset-soft** - Tear down all services and state .env files while preserving SecretStore
+- **make -C agent factory-reset-hard** - Destroy containers, volumes, profile.json, state, and local .venv
 - **make -C agent cluster-apply** - Reconcile service state across all cluster nodes
 - **make -C agent cluster-models** - Query installed Ollama models across all cluster nodes
 - **make -C agent cluster-sudo-nopasswd** - Enable passwordless sudo across all cluster nodes
@@ -49,13 +49,14 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent verify-halt** - Verify non-observability workloads are halted on local host
 - **make -C agent cluster-verify-shutdown** - Verify full shutdown across all cluster nodes
 - **make -C agent cluster-verify-halt** - Verify workload halt across all cluster nodes
-- **make -C agent zip**
-- **make -C agent txt**
-- **make -C agent core**
-- **make -C agent cw**
-- **make -C agent wksp**
-- **make -C agent wksplist**
-- **make -C agent cfg**
+- **make -C agent manifest** - Generate live tracked file manifest in state/agent
+- **make -C agent zip** - Package tracked Meta(Agent) files into tmp/metaclaw.zip
+- **make -C agent txt** - Pack tracked Meta(Agent) files into tmp/metaclaw.txt
+- **make -C agent core** - Pack METACLAW_CONFIG and software agents into tmp/metacore.txt
+- **make -C agent cw** - Pack workspace root Markdown and software agents into tmp/metacw.txt
+- **make -C agent wksp** - Pack OpenClaw persona workspace files into tmp/workspace.txt
+- **make -C agent wksplist** - Enumerate OpenClaw workspace files into state/agent/WORKSPACE.files
+- **make -C agent cfg** - Pack non-secret METACLAW_CONFIG files into tmp/config.txt
 - **make -C agent newcode**
 - **make -C agent spend-%** (pattern) - Report LiteLLM PostgreSQL API spend over last $* hours
 - **make -C agent jspend-%** (pattern) - Emit JSON LiteLLM PostgreSQL API spend over last $* hours
@@ -66,7 +67,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent meta-down**
 - **make -C agent FORCE**
 - **make -C agent tst**
-- **make -C agent manifest**
 - **Inherited (.Makefile.inherit):** help, test, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
 
 ## 2. CLI Entrypoints (bin/)
@@ -80,8 +80,8 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Summary:** Zero-CWD CLI to execute a Make target across all configured cluster nodes.
 - **Invoke:** python3 agent/bin/cluster_exec.py
 - **Options:**
-  - MAKE_TARGET - Target defined in agent/Makefile to invoke on each node.
-  - --profile PROFILE - Optional explicit path override for cluster profile.json.
+  - target - Target defined in agent/Makefile to invoke on each node.
+  - --profile - Optional explicit path override for cluster profile.json.
 
 ### agent/bin/cluster_setup.py
 
@@ -103,7 +103,8 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/compile_md.py
 - **Options:**
   - -i, --input - Input Markdown file path.
-  - --html - Write sibling styled HTML guide.
+  - -o, --output - Optional explicit output HTML path outside tracked worktrees.
+  - --html - Write styled HTML guide.
   - -s, --setup - Auto-generate PLANES.md, TIERS.md, SERVICES.md, and index.md.
 
 ### agent/bin/create_modelfile.py
@@ -186,7 +187,8 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Options:**
   - -t, --type - Prompt complexity tier to dispatch through LiteLLM.
   - -w, --timeout - Override HTTP read timeout in seconds.
-  - --host - Override proxy hostname or IP (defaults to localhost).
+  - --host - Override proxy host IP (defaults to LITELLM_HOST, MESH_BIND_IP, or 127.0.0.1).
+  - --tool-test - Run a two-turn OpenAI function-calling round-trip check.
 
 ### agent/bin/magent.py
 
@@ -194,9 +196,18 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/magent.py
 - **Options:**
   - --agent-root - Optional explicit override for the Meta(Agent) project directory.
-  - subcommand - Target subcommand (doctor, status, pull, setup, orchestrate, env, todo).
+  - subcommand - Target subcommand (doctor, secrets, status, pull, setup, orchestrate, env, todo).
   - args - Trailing arguments forwarded to the selected subcommand.
   - --json - Emit machine-readable JSON diagnostics.
+  - -r, --recipient - Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).
+  - -R, --recipients-file - Path to age recipients file (or METACLAW_AGE_RECIPIENTS_FILE).
+  - -o, --archive - Override destination secrets.age path outside tracked repo.
+  - -i, --identity - Path to age private identity key (defaults to ~/.config/mxy/agent/age.key).
+  - -a, --archive - Override source secrets.age path.
+  - --no-overwrite - Preserve existing local mode 0600 scope files without overwriting.
+- **Subcommands:**
+  - **backup** - Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.
+  - **restore** - Decrypt secrets.age back into mode 0600 SecretStore scopes.
 
 ### agent/bin/newcode.py
 
@@ -235,6 +246,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Options:**
   - -t, --type - Complexity tier prompt to simulate.
   - -a, --agent - Target agent ID (defaults to global openclaw entry).
+  - --host - Override gateway host IP (defaults to 127.0.0.1).
 
 ### agent/bin/orchestrate.py
 
@@ -264,7 +276,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/postgres_analysis.py
 - **Options:**
   - --spend - Fetch recent spend log records from LiteLLM PostgreSQL tables.
-  - --hours HOURS (default: 1) - Lookback window in hours for spend log queries.
+  - --hours - Lookback window in hours for spend log queries.
   - -j, --json - Emit machine-readable JSON array output.
 
 ### agent/bin/profile_ssd_clusters.py
@@ -292,10 +304,11 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ### agent/bin/sync_cluster.py
 
-- **Summary:** Synchronize profile.json across the MetaClaw cluster via rsync.
+- **Summary:** Zero-CWD CLI synchronizing state/agent/profile.json across cluster nodes.
 - **Invoke:** python3 agent/bin/sync_cluster.py
 - **Options:**
-  - --dry-run - Print the rsync commands without executing them.
+  - --profile - Optional explicit override path to profile.json.
+  - --dry-run - Print rsync commands without executing them.
 
 ### agent/bin/sysprofile.py
 
@@ -324,4 +337,4 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Summary:** Zero-CWD distributed cluster wizard-batch deployment runner.
 - **Invoke:** python3 agent/bin/wizard_cluster.py
 - **Options:**
-  - --profile PROFILE - Optional explicit path override for cluster profile.json.
+  - --profile - Optional explicit path override for cluster profile.json.

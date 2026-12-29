@@ -1,4 +1,7 @@
--include ../.env
+AGENT_ROOT := $(abspath $(CURDIR)/..)
+MXY_PY_PATH := $(AGENT_ROOT)/lib/python:$(abspath $(AGENT_ROOT)/..)/core/lib/python
+AGENT_STATE_DIR ?= $(shell PYTHONPATH="$(MXY_PY_PATH)" python3 -c 'from mxy.agent import core; print(core.HostPaths.resolveAgentStateDir("$(AGENT_ROOT)"))' 2>/dev/null || echo "$(abspath $(AGENT_ROOT)/../../../../state/agent)")
+-include $(AGENT_STATE_DIR)/.env
 export
 
 .PHONY: install-code clean
@@ -16,7 +19,7 @@ install-code: .venv/.installed
 	@echo "Installing Playwright Chromium dependencies (this may take a moment)..."
 	.venv/bin/playwright install chromium
 	@echo "Injecting mxy.agent and mxy.core paths into Python .venv..."
-	@ROOT_PATH="$${METACLAW_ROOT:-$(abspath ..)}"; \
+	@ROOT_PATH="$${METACLAW_ROOT:-$(AGENT_ROOT)}"; \
 	CORE_PY="$$(cd "$$ROOT_PATH/.." && pwd)/core/lib/python"; \
 	for d in .venv/lib/python*/site-packages; do \
 		if [ -d "$$d" ]; then \

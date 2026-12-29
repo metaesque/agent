@@ -3,7 +3,7 @@
   "name": "agent",
   "version": "0.1.0",
   "tag_prefix": "agent-v",
-  "changelog": "agent/docs/CHANGELOG.md",
+  "changelog": "agent/docs/legacy/CHANGELOG.md",
   "lockstep_group": "",
   "version_targets": [],
   "style": {

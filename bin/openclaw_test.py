@@ -30,34 +30,48 @@ DEFAULT_PROMPTS: Dict[str, str] = {
 
 
 def loadLocalEnv(agent_root: Path) -> None:
-    """Populate environment defaults from SecretStore and rendered .env files."""
+    """Populate environment defaults from SecretStore and evacuated state .env."""
     store = core.SecretStore(agent_root=agent_root)
-    for scope_dir in (
-        agent_root / "services" / "proxies" / "litellm",
-        agent_root / "services" / "gateways" / "openclaw",
-        agent_root,
-    ):
+    state_root = core.HostPaths.resolveAgentStateDir(agent_root)
+    prx_dir = agent_root / "services" / "proxies" / "litellm"
+    gw_dir = agent_root / "services" / "gateways" / "openclaw"
+
+    for scope_dir in (prx_dir, gw_dir, agent_root):
         for key, val in store.loadScope(scope_dir).items():
             if key not in os.environ and val is not None:
                 os.environ[key] = str(val)
-        env_file = scope_dir / ".env"
-        if env_file.is_file():
-            for raw_line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                line = raw_line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    os.environ.setdefault(k.strip(), v.strip("\"' "))
+
+    for env_file in (
+        state_root / "services" / "proxies" / "litellm" / ".env",
+        state_root / "services" / "gateways" / "openclaw" / ".env",
+        state_root / ".env",
+        state_root / ".env.cluster",
+        prx_dir / ".env",
+        gw_dir / ".env",
+        agent_root / ".env",
+    ):
+        if not env_file.is_file():
+            continue
+        for raw_line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip("\"' "))
 
 
 def resolveTestPrompt(agent_root: Path, agent_arg: str, prompt_type: str) -> str:
     """Resolve agent-specific YAML test prompt from METACLAW_WORKSPACE."""
-    agent_name = "orchestrator" if agent_arg == "openclaw" else agent_arg.split("/", 1)[-1]
+    agent_name = (
+        "orchestrator" if agent_arg == "openclaw" else agent_arg.split("/", 1)[-1]
+    )
     agents_dir = core.HostPaths.resolveWorkspace(agent_root) / "agents"
     if agents_dir.is_dir():
         for yf in sorted(agents_dir.rglob("*.yaml")):
             rel_parts = yf.relative_to(agents_dir).as_posix().split("/")
             stem = yf.stem
-            cand_id = f"{'_'.join(rel_parts[:-1])}_{stem}" if len(rel_parts) > 1 else stem
+            cand_id = (
+                f"{'_'.join(rel_parts[:-1])}_{stem}" if len(rel_parts) > 1 else stem
+            )
             if cand_id not in (agent_name, stem) and stem != agent_name:
                 continue
             try:
@@ -87,6 +101,11 @@ def buildParser() -> argparse.ArgumentParser:
         default="openclaw",
         help="Target agent ID (defaults to global openclaw entry).",
     )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Override gateway host IP (defaults to 127.0.0.1).",
+    )
     return parser
 
 
@@ -103,7 +122,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 1
 
     prompt_text = resolveTestPrompt(agent_root, args.agent, args.type)
-    url = f"http://localhost:{port}/v1/chat/completions"
+    url = f"http://{args.host}:{port}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     payload = {
         "model": args.agent,

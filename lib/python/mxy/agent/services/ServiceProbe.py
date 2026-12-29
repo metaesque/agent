@@ -75,6 +75,7 @@ class ServiceProbe:
         service_uid: str,
         spec: Mapping[str, Any] | str,
         agent_root: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
         runner: Optional[ProbeRunner] = None,
     ) -> "ServiceProbe":
         """Construct ServiceProbe from a profile.json provider mapping or UID."""
@@ -89,34 +90,58 @@ class ServiceProbe:
             provider_uid=provider_uid,
             is_dockerized=(not metal),
             agent_root=agent_root,
+            environ=environ,
             runner=runner,
         )
 
-    def resolveLogPath(self) -> Path:
-        """Return bare-metal log file path for this service provider."""
-        if self._log_path is not None:
-            return self._log_path
-        sym_cand = (
-            self.agent_root
-            / "services"
-            / self.service_uid
-            / f"{self.provider_uid}.log"
-        )
-        if sym_cand.is_file():
-            return sym_cand.resolve()
+    def _resolveProviderDir(self) -> Path:
+        """Resolve provider directory via active singular symlink or plural path."""
+        sym_dir = self.agent_root / "services" / self.service_uid
+        if sym_dir.is_symlink() or sym_dir.is_dir():
+            resolved = sym_dir.resolve()
+            if resolved.is_dir():
+                return resolved
         return (
             self.agent_root
             / "services"
             / f"{self.service_uid}s"
             / self.provider_uid
-            / f"{self.provider_uid}.log"
         )
+
+    def resolveLogPath(self) -> Path:
+        """Return bare-metal log path under state/agent with legacy fallback."""
+        if self._log_path is not None:
+            return self._log_path
+        prov_dir = self._resolveProviderDir()
+        state_dir = core.HostPaths.resolveTargetStateDir(
+            prov_dir, agent_root=self.agent_root, environ=self.environ
+        )
+        state_log = state_dir / f"{self.provider_uid}.log"
+        legacy_log = prov_dir / f"{self.provider_uid}.log"
+        if legacy_log.is_file() and not state_log.is_file():
+            return legacy_log.resolve()
+        return state_log
+
+    def resolvePidPath(self) -> Path:
+        """Return bare-metal PID path under state/agent with legacy fallback."""
+        if self._pid_path is not None:
+            return self._pid_path
+        prov_dir = self._resolveProviderDir()
+        state_dir = core.HostPaths.resolveTargetStateDir(
+            prov_dir, agent_root=self.agent_root, environ=self.environ
+        )
+        state_pid = state_dir / f".{self.provider_uid}.pid"
+        legacy_pid = prov_dir / f".{self.provider_uid}.pid"
+        if legacy_pid.is_file() and not state_pid.is_file():
+            return legacy_pid.resolve()
+        return state_pid
 
     def _bareStatus(self) -> str:
         """Determine bare-metal process status from PID file or pgrep probe."""
-        if self._pid_path is not None and self._pid_path.is_file():
+        pid_file = self.resolvePidPath()
+        if pid_file.is_file():
             try:
-                raw_pid = self._pid_path.read_text(encoding="utf-8").strip()
+                raw_pid = pid_file.read_text(encoding="utf-8").strip()
                 if raw_pid.isdigit():
                     os.kill(int(raw_pid), 0)
                     return "running"

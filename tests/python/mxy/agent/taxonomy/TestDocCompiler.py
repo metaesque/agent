@@ -138,15 +138,17 @@ class TestDocCompiler(unittest.TestCase):
                 comp.compileFile("docs/missing.md")
 
     def test_compileCatalog_full(self) -> None:
-        """Generate PLANES.md, TIERS.md, SERVICES.md, and provider index files."""
+        """Generate docs/legacy registries and provider index files."""
         with tempfile.TemporaryDirectory() as td:
             root, cat = self._scaffoldCatalog(Path(td).resolve())
             comp = taxonomy.DocCompiler(catalog=cat)
             written = comp.compileCatalog(quiet=True)
             self.assertEqual(len(written), 5)
-            self.assertTrue((root / "docs" / "PLANES.md").is_file())
-            self.assertTrue((root / "docs" / "TIERS.md").is_file())
-            svc_text = (root / "docs" / "SERVICES.md").read_text(encoding="utf-8")
+            self.assertTrue((root / "docs" / "legacy" / "PLANES.md").is_file())
+            self.assertTrue((root / "docs" / "legacy" / "TIERS.md").is_file())
+            svc_text = (
+                root / "docs" / "legacy" / "SERVICES.md"
+            ).read_text(encoding="utf-8")
             self.assertTrue("services/proxies/" in svc_text)
             prov_md = (
                 root / "services" / "proxies" / "litellm" / "index.md"

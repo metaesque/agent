@@ -429,7 +429,7 @@ def setup_clawdisk(my_uid: str) -> None:
 
     print(f"Configuring AutoFS Direct Maps for storage mesh on {my_device.uid}...")
     profile_ips: Dict[str, str] = {}
-    profile_path = agent_root / "profile.json"
+    profile_path = core.HostPaths.resolveProfilePath(agent_root)
     if profile_path.is_file():
         try:
             prof_data = json.loads(profile_path.read_text(encoding="utf-8"))

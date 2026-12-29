@@ -17,12 +17,10 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
--include $(FRAMEWORK_ROOT)/.env
--include .env
 export
 
 status::
-	@if [ -f "$(CURDIR)/.metal" ]; then \
+	@if [ -f "$(METAL_FILE)" ] || [ -f "$(SERVICE_SRC_DIR)/.metal" ]; then \
 		echo "Bare-metal Tailscale Status:"; \
 		tailscale status || echo "Tailscale daemon unreachable"; \
 	else \
@@ -31,7 +29,7 @@ status::
 
 post-check-status:
 	@echo "Running diagnostic suite..."
-	@if [ -f "$(CURDIR)/.metal" ]; then \
+	@if [ -f "$(METAL_FILE)" ] || [ -f "$(SERVICE_SRC_DIR)/.metal" ]; then \
 		echo "--- 1. Bare-metal Daemon Status ---" > verification.log; \
 		tailscale status >> verification.log || echo "DAEMON_UNREACHABLE" >> verification.log; \
 		if grep -q "DAEMON_UNREACHABLE" verification.log; then echo "FATAL: Bare-metal Tailscale daemon is unreachable."; exit 1; fi; \
@@ -46,4 +44,3 @@ post-check-status:
 
 clean-state::
 	@echo "[$(SERVICE_TITLE)] Cleaned state."
-

@@ -23,39 +23,44 @@ for _py_dir in (
 from mxy.agent import core  # HostPaths  # noqa: E402
 
 
-def get_ssh_key(home_dir: Optional[Path] = None) -> Optional[str]:
+def getSshKey(home_dir: Optional[Path] = None) -> Optional[str]:
     """Return MetaClaw deployment SSH key path when available on disk."""
     base_home = home_dir if home_dir is not None else Path.home()
     key = base_home / ".ssh" / "id_ed25519_metaesque"
     return str(key) if key.is_file() else None
 
 
-def build_parser() -> argparse.ArgumentParser:
+def buildParser() -> argparse.ArgumentParser:
     """Build zero-CWD CLI argument parser for fetch_hardware_state.py."""
     parser = argparse.ArgumentParser(
-        description="Pull remote node hardware JSON definitions into local METACLAW_CONFIG."
+        description="Pull remote node hardware JSON files into METACLAW_CONFIG."
     )
-    parser.add_argument("--profile", default=None, help="Override path to profile.json.")
-    parser.add_argument("--dry-run", action="store_true", help="Print rsync commands only.")
+    parser.add_argument(
+        "--profile", default=None, help="Override path to profile.json."
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print rsync commands only."
+    )
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Pull remote hardware/node/<host>.json records without touching PROJECTS_ROOT/config."""
-    args = build_parser().parse_args(argv)
+    """Pull remote hardware/node/<host>.json records into METACLAW_CONFIG."""
+    args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(__file__)
-    profile_path = (
-        Path(args.profile).expanduser().resolve()
-        if args.profile
-        else (agent_root / "profile.json")
+    profile_path = core.HostPaths.resolveProfilePath(
+        agent_root, profile_path=args.profile
     )
     if not profile_path.is_file():
-        print(f"FATAL: profile.json not found at {profile_path}. Run make setup first.")
+        print(
+            f"FATAL: profile.json not found at {profile_path}. "
+            "Run make setup first."
+        )
         return 1
 
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     local_host = socket.gethostname()
-    ssh_key = get_ssh_key()
+    ssh_key = getSshKey()
     config_dir = core.HostPaths.resolveConfigDir(agent_root)
     local_node_dir = config_dir / "data" / "hardware" / "node"
     local_node_dir.mkdir(parents=True, exist_ok=True)
@@ -68,13 +73,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         user = node.get("ssh_user") or default_user
         if not hostname or hostname == local_host or not ip or ip == "127.0.0.1":
             continue
-        print(f"\n[Pull Config] Pulling hardware configuration from {hostname} ({ip})...")
+        print(
+            f"\n[Pull Config] Pulling hardware configuration from "
+            f"{hostname} ({ip})..."
+        )
         ssh_opts = "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR"
         if ssh_key:
             ssh_opts += f" -i {ssh_key}"
         remote_dir = "~/local" if config_dir.name == "local" else "~/config"
         remote_file = f"{remote_dir}/data/hardware/node/{hostname}.json"
-        cmd = ["rsync", "-avz", "-e", ssh_opts, f"{user}@{ip}:{remote_file}", f"{local_node_dir}/"]
+        cmd = [
+            "rsync",
+            "-avz",
+            "-e",
+            ssh_opts,
+            f"{user}@{ip}:{remote_file}",
+            f"{local_node_dir}/",
+        ]
         if args.dry_run:
             print(f"  [DRY RUN] {' '.join(cmd)}")
             continue

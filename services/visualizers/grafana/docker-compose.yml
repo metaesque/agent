@@ -1,6 +1,5 @@
 services:
   grafana-init-visualizer:
-    # Short-lived init container setting UID 472 ownership on mounted Grafana volume.
     image: alpine:3.19
     container_name: grafana-init-visualizer
     command: >
@@ -18,7 +17,7 @@ services:
       grafana-init-visualizer:
         condition: service_completed_successfully
     ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+      - "${MESH_BIND_IP:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}

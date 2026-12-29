@@ -4,8 +4,8 @@ services:
     container_name: qdrant-vectordb
     restart: unless-stopped
     ports:
-      - "${QDRANT_PORT_HTTP}:6333"
-      - "${QDRANT_PORT_GRPC}:6334"
+      - "127.0.0.1:${QDRANT_PORT_HTTP:-6333}:6333"
+      - "127.0.0.1:${QDRANT_PORT_GRPC:-6334}:6334"
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/qdrant-data:/qdrant/storage
     networks:

@@ -394,7 +394,7 @@ class DocCompiler:
         return written
 
     def compileCatalog(self, quiet: bool = False) -> List[Path]:
-        """Generate PLANES.md, TIERS.md, SERVICES.md, and provider index files."""
+        """Generate legacy PLANES, TIERS, SERVICES, and provider index files."""
         struct = self.catalog.loadStructure()
         planes = struct.get("planes") or {}
         tiers = struct.get("tiers") or {}
@@ -404,7 +404,7 @@ class DocCompiler:
         if isinstance(planes, Mapping) and planes:
             written.append(
                 self.catalog.saveFile(
-                    "docs/PLANES.md",
+                    "docs/legacy/PLANES.md",
                     self._buildPlanesMd(planes),
                     backup=False,
                     quiet=quiet,
@@ -413,7 +413,7 @@ class DocCompiler:
         if isinstance(tiers, Mapping) and tiers:
             written.append(
                 self.catalog.saveFile(
-                    "docs/TIERS.md",
+                    "docs/legacy/TIERS.md",
                     self._buildTiersMd(tiers),
                     backup=False,
                     quiet=quiet,
@@ -422,7 +422,7 @@ class DocCompiler:
         if isinstance(services, Mapping):
             written.append(
                 self.catalog.saveFile(
-                    "docs/SERVICES.md",
+                    "docs/legacy/SERVICES.md",
                     self._buildServicesMd(services),
                     backup=False,
                     quiet=quiet,

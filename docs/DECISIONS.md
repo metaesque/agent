@@ -104,3 +104,64 @@ options were not chosen.
   because historical commits in the legacy repository contain personal notes,
   roadmap entries with internal Tailscale and DAC IPs, and host paths that
   remain permanently fetchable in Git packfiles even after HEAD file removal.
+
+## ADR 6: Explicit age-Encrypted SecretStore Disaster-Recovery Archives
+
+- **Decision:** Keep runtime secret reads strictly local against mode 0600 JSON
+  files in ~/.config/mxy/agent/secrets/, and expose explicit magent secrets
+  backup and restore subcommands that stream in-memory scope JSON through age
+  recipient encryption into mode 0600 METACLAW_CONFIG/secrets.age outside
+  tracked repository paths.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Host-Local 0600 Files Without Ciphertext Backup:** Rejected because bare
+  rebuild recovery across five hosts would require re-entering upstream cloud
+  API keys and re-synchronizing generated database credentials manually.
+- **Per-Scope SOPS Ciphertext Mirroring:** Rejected because managing per-file
+  SOPS keyrings across macOS and headless Ubuntu nodes adds configuration
+  friction with no security gain over a single atomic age archive for a
+  single-operator cluster.
+
+## ADR 7: Namespaced METACLAW_PARENT/state/agent/ Runtime State Evacuation
+
+- **Decision:** Evacuate rendered root and per-provider .env files,
+  .env.cluster, profile.json, router.json, utterances-agents.yaml, .metal and
+  .state_* stamps, compiled HTML guides, verification logs, bare-metal Ollama
+  PID/log files, dynamic packaging manifests, and mutable OpenClaw config/
+  directories into METACLAW_PARENT/state/agent/ mirroring canonical plural
+  services/CATEGORY/PROVIDER/ paths.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **In-Tree Gitignored Runtime Files Inside PROJECTS_ROOT/agent:** Superseded
+  because openclaw-gateway bind-mounts METACLAW_WORKSPACE read-write (P0-1),
+  exposing in-tree dotenvs and gateway configs to containerized agents, and
+  because dynamic rewrites of utterances-agents.yaml dirtied tracked Git state
+  on control nodes.
+- **Flat Slug Filenames or Un-Namespaced METACLAW_PARENT/state/ Root:**
+  Rejected because directory bind-mounts (such as OpenClaw config/ and static
+  DooD binaries) and multi-file provider outputs map cleanly onto canonical
+  plural directory trees, while the state/agent/ namespace prevents collisions
+  with sibling host tools under METACLAW_PARENT/state/.
+
+## ADR 8: Plane-Scoped Loopback and Tailscale MESH_BIND_IP Port Hardening
+
+- **Decision:** Restrict internal-bridge and local-operator host port mappings
+  to 127.0.0.1, enforce SecretStore-generated requirepass authentication on
+  Redis, bind cross-node mesh endpoints (LiteLLM, VictoriaMetrics,
+  VictoriaLogs, Grafana, media runners, and bare-metal Ollama) to a single
+  NodeOrchestrator-resolved MESH_BIND_IP (node Tailscale IP on multi-node
+  clusters, 127.0.0.1 standalone), and schedule Docker socket proxy containment
+  for a dedicated sandbox sprint.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Dual Compose Port Mappings (127.0.0.1:PORT Plus MESH_BIND_IP:PORT):**
+  Rejected because whenever MESH_BIND_IP resolves to 127.0.0.1 on an offline
+  laptop or single-node host, Docker Compose fails container startup with a
+  duplicate host port collision.
+- **Bundling a Docker Socket Proxy Sidecar Into Phase 3 Port Hardening:**
+  Deferred to a dedicated sandbox sprint so every Docker Engine API endpoint
+  invoked by OpenClaw container sandboxing can be audited against live workload
+  traces before restricting /var/run/docker.sock permissions.

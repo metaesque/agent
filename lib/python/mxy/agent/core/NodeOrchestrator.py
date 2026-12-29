@@ -136,6 +136,68 @@ class NodeOrchestrator:
             hw.get("ip_address") or hw.get("tailscale_ip") or "127.0.0.1"
         )
 
+    @classmethod
+    def resolveComputeUrls(
+        cls,
+        cluster_nodes: Sequence[Mapping[str, Any]],
+        port: int = 11434,
+    ) -> List[str]:
+        """Collect deduplicated Ollama base URLs across active compute nodes."""
+        urls: List[str] = []
+        for node in cluster_nodes:
+            planes = node.get("planes") or []
+            if "compute" not in planes:
+                continue
+            providers = node.get("providers") or {}
+            if providers:
+                if "runner" not in providers:
+                    continue
+                runner_uid, _ = cls._resolveProviderSpec(
+                    "runner", providers["runner"], node
+                )
+                if runner_uid != "ollama":
+                    continue
+            url = f"http://{cls._readHardwareIp(node)}:{int(port)}"
+            if url not in urls:
+                urls.append(url)
+        return urls
+
+    @classmethod
+    def resolveMeshBindIp(
+        cls,
+        my_node: Mapping[str, Any],
+        cluster_nodes: Sequence[Mapping[str, Any]],
+    ) -> str:
+        """Resolve host bind IP preferring Tailscale CGNAT/mesh IP over loopback."""
+        hw = my_node.get("hardware") or {}
+        ts_ip = str(hw.get("tailscale_ip") or "").strip()
+        if ts_ip and ts_ip != "0.0.0.0":
+            return ts_ip
+        cand = str(hw.get("ip_address") or "").strip()
+        parts = cand.split(".")
+        is_cgnat = (
+            len(parts) == 4
+            and parts[0] == "100"
+            and all(p.isdigit() for p in parts)
+            and 64 <= int(parts[1]) <= 127
+        )
+        planes = my_node.get("planes") or []
+        multi_mesh = (
+            len(cluster_nodes) > 1
+            or "control" in planes
+            or "compute" in planes
+        )
+        if multi_mesh and cand and cand != "0.0.0.0":
+            if is_cgnat or bool(hw.get("tailscale_active", False)):
+                return cand
+        return "127.0.0.1"
+
+    def _serviceStateDir(self, real_dir: Path) -> Path:
+        """Resolve state/agent/services/<uids>/<provider> directory for real_dir."""
+        return HostPaths.resolveTargetStateDir(
+            real_dir, agent_root=self.agent_root, environ=self.environ
+        )
+
     @staticmethod
     def _resolveProviderSpec(
         svc: str, prov_data: Any, my_node: Mapping[str, Any]
@@ -176,7 +238,9 @@ class NodeOrchestrator:
                 uids = services_map[sym]["uids"]
                 target_rel = (Path(uids) / provider).as_posix()
                 cur_target = Path(os.readlink(entry)).as_posix()
-                was_metal = (entry / ".metal").exists()
+                real_entry = entry.resolve()
+                state_metal = self._serviceStateDir(real_entry) / ".metal"
+                was_metal = state_metal.exists() or (real_entry / ".metal").exists()
                 needs_down = cur_target != target_rel or was_metal != metal
             if not needs_down:
                 continue
@@ -198,13 +262,9 @@ class NodeOrchestrator:
         target_simple: str,
         target_medium: str,
     ) -> None:
-        """Populate bare-metal Ollama host, APU Vulkan flags, and model list."""
+        """Populate bare-metal Ollama mesh bind IP, APU Vulkan flags, and models."""
         planes = my_node.get("planes") or []
-        env_data["OLLAMA_HOST"] = (
-            "0.0.0.0"
-            if (len(cluster_nodes) > 1 or "control" in planes)
-            else "127.0.0.1"
-        )
+        env_data["OLLAMA_HOST"] = self.resolveMeshBindIp(my_node, cluster_nodes)
         for stale in ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES"):
             env_data.pop(stale, None)
 
@@ -234,31 +294,38 @@ class NodeOrchestrator:
         self,
         env_data: Dict[str, Any],
         tier_val: int,
-        compute_node: Optional[Mapping[str, Any]],
+        compute_urls: Sequence[str],
         target_simple: str,
         target_medium: str,
         target_complex: str,
+        local_bind_ip: str = "127.0.0.1",
     ) -> None:
-        """Populate Tier 0/1 cloud or Tier 2+ local Ollama LiteLLM bindings."""
+        """Populate Tier 0/1 cloud or Tier 2+ multi-node Ollama bindings."""
         for legacy_key in self.LEGACY_LITELLM_KEYS:
             env_data.pop(legacy_key, None)
-        if tier_val >= 2 and compute_node is not None:
-            comp_ip = self._readHardwareIp(compute_node)
+        if tier_val >= 2 and compute_urls:
+            primary_base = str(compute_urls[0])
+            simple_base = (
+                f"http://{local_bind_ip}:11434"
+                if local_bind_ip != "127.0.0.1"
+                else "http://host.docker.internal:11434"
+            )
             env_data["SIMPLE_MODEL_ID"] = target_simple.replace(
                 "ollama/", "ollama_chat/"
             )
-            env_data["SIMPLE_MODEL_API_BASE"] = "http://host.docker.internal:11434"
+            env_data["SIMPLE_MODEL_API_BASE"] = simple_base
             env_data["SIMPLE_MODEL_API_KEY"] = "sk-local-ollama-key"
             env_data["MEDIUM_MODEL_ID"] = target_medium.replace(
                 "ollama/", "ollama_chat/"
             )
-            env_data["MEDIUM_MODEL_API_BASE"] = f"http://{comp_ip}:11434"
+            env_data["MEDIUM_MODEL_API_BASE"] = primary_base
             env_data["MEDIUM_MODEL_API_KEY"] = "sk-local-ollama-key"
             env_data["COMPLEX_MODEL_ID"] = target_complex.replace(
                 "ollama/", "ollama_chat/"
             )
-            env_data["COMPLEX_MODEL_API_BASE"] = f"http://{comp_ip}:11434"
+            env_data["COMPLEX_MODEL_API_BASE"] = primary_base
             env_data["COMPLEX_MODEL_API_KEY"] = "sk-local-ollama-key"
+            env_data["COMPUTE_RUNNER_URLS"] = ",".join(compute_urls)
         else:
             env_data["SIMPLE_MODEL_ID"] = "gemini/gemini-2.5-flash-lite"
             env_data["SIMPLE_MODEL_API_BASE"] = ""
@@ -269,6 +336,7 @@ class NodeOrchestrator:
             env_data["COMPLEX_MODEL_ID"] = target_complex
             env_data["COMPLEX_MODEL_API_BASE"] = ""
             env_data["COMPLEX_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
+            env_data["COMPUTE_RUNNER_URLS"] = ""
 
         env_data["FRONTIER_MODEL_ID"] = "gemini/gemini-3.1-pro-preview"
         env_data["FRONTIER_MODEL_API_BASE"] = ""
@@ -330,16 +398,14 @@ class NodeOrchestrator:
         services_map: Mapping[str, Dict[str, Any]],
         cluster_nodes: Sequence[Mapping[str, Any]],
     ) -> int:
-        """Create service symlinks, .metal flags, 0600 secrets, and .env files."""
+        """Create service symlinks, state .metal flags, 0600 secrets, and .env."""
         tier_val = max(
             [self.tierWeight(n.get("tier", 0)) for n in cluster_nodes] + [0]
         )
-        compute_node = next(
-            (n for n in cluster_nodes if "compute" in (n.get("planes") or [])),
-            None,
-        )
+        compute_urls = self.resolveComputeUrls(cluster_nodes)
+        local_bind_ip = self.resolveMeshBindIp(my_node, cluster_nodes)
         t_simple = "ollama/gemma4:e4b"
-        if tier_val >= 2 and compute_node is not None:
+        if tier_val >= 2 and compute_urls:
             t_med = "ollama/qwen3:32b"
             t_comp = "ollama/ingu627/llama4-scout-q4:109b"
         else:
@@ -359,8 +425,11 @@ class NodeOrchestrator:
 
             real_dir = services_dir / uids / provider
             real_dir.mkdir(parents=True, exist_ok=True)
-            metal_flag = real_dir / ".metal"
+            (real_dir / ".metal").unlink(missing_ok=True)
+            state_prov_dir = self._serviceStateDir(real_dir)
+            metal_flag = state_prov_dir / ".metal"
             if metal:
+                state_prov_dir.mkdir(parents=True, exist_ok=True)
                 platform.AtomicUtf8Io.writeTextAtomic(metal_flag, "1\n")
             else:
                 metal_flag.unlink(missing_ok=True)
@@ -376,7 +445,13 @@ class NodeOrchestrator:
                 seeded = True
             elif provider == "litellm":
                 self._seedLitellmSecrets(
-                    env_data, tier_val, compute_node, t_simple, t_med, t_comp
+                    env_data,
+                    tier_val,
+                    compute_urls,
+                    t_simple,
+                    t_med,
+                    t_comp,
+                    local_bind_ip=local_bind_ip,
                 )
                 seeded = True
             else:
@@ -393,9 +468,12 @@ class NodeOrchestrator:
     def writeClusterDns(
         self, profile: Mapping[str, Any], my_node: Mapping[str, Any]
     ) -> Path:
-        """Render .env.cluster ACTIVE_<SVC>_HOST routing map for local node."""
-        resolved_hosts: Dict[str, str] = {}
-        for node in profile.get("nodes") or []:
+        """Render state/agent/.env.cluster ACTIVE_<SVC>_HOST and MESH_BIND_IP."""
+        nodes = list(profile.get("nodes") or [])
+        resolved_hosts: Dict[str, str] = {
+            "MESH_BIND_IP": self.resolveMeshBindIp(my_node, nodes),
+        }
+        for node in nodes:
             node_ip = self._readHardwareIp(node)
             for svc in (node.get("providers") or {}).keys():
                 var_name = f"ACTIVE_{str(svc).upper()}_HOST"
@@ -415,23 +493,42 @@ class NodeOrchestrator:
             "# =====================================================================\n",
             *(f"{k}={v}\n" for k, v in sorted(resolved_hosts.items())),
         ]
-        dns_path = self.agent_root / ".env.cluster"
-        platform.AtomicUtf8Io.writeTextAtomic(dns_path, "".join(lines))
+        state_agent = HostPaths.resolveAgentStateDir(
+            self.agent_root, environ=self.environ
+        )
+        state_agent.mkdir(parents=True, exist_ok=True)
+        dns_path = state_agent / ".env.cluster"
+        platform.AtomicUtf8Io.writeTextAtomic(
+            dns_path, "".join(lines), posix_mode=0o600
+        )
+        (self.agent_root / ".env.cluster").unlink(missing_ok=True)
         return dns_path
 
     def reconcile(
         self, profile_path: Optional[str | Path] = None
     ) -> Dict[str, Any]:
-        """Reconcile symlinks, provider secrets, .env files, and cluster DNS."""
-        prof_file = (
-            Path(profile_path).expanduser().resolve()
-            if profile_path is not None
-            else (self.agent_root / "profile.json")
+        """Reconcile symlinks, provider secrets, state .env files, and DNS."""
+        prof_file = HostPaths.resolveProfilePath(
+            self.agent_root, profile_path=profile_path, environ=self.environ
         )
         if not prof_file.is_file():
             return {"ok": False, "reason": "missing_profile", "path": str(prof_file)}
 
         profile = platform.AtomicUtf8Io.readJson(prof_file, default={})
+        if profile_path is None:
+            state_prof = (
+                HostPaths.resolveAgentStateDir(
+                    self.agent_root, environ=self.environ
+                )
+                / "profile.json"
+            )
+            legacy_prof = self.agent_root / "profile.json"
+            if prof_file == legacy_prof and prof_file != state_prof:
+                state_prof.parent.mkdir(parents=True, exist_ok=True)
+                platform.AtomicUtf8Io.writeJsonAtomic(state_prof, profile)
+                legacy_prof.unlink(missing_ok=True)
+                prof_file = state_prof
+
         nodes = profile.get("nodes") or []
         my_node = next(
             (n for n in nodes if n.get("hostname") == self.hostname), None
@@ -459,4 +556,5 @@ class NodeOrchestrator:
             "mapped_count": mapped,
             "torn_down": torn_down,
             "dns_path": str(dns_path),
+            "profile_path": str(prof_file),
         }

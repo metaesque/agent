@@ -57,9 +57,14 @@ class HostPaths:
         return cls.DEFAULT_AGENT_ROOT
 
     @classmethod
-    def _readDotenvMap(cls, agent_root: Path) -> Dict[str, str]:
-        """Parse simple KEY=VALUE lines from agent_root/.env without mutation."""
-        env_path = agent_root / ".env"
+    def _readDotenvMap(
+        cls,
+        agent_root: Path,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> Dict[str, str]:
+        """Parse KEY=VALUE lines from state/agent/.env or legacy agent_root/.env."""
+        state_env = cls.resolveAgentStateDir(agent_root, environ=environ) / ".env"
+        env_path = state_env if state_env.is_file() else (agent_root / ".env")
         parsed: Dict[str, str] = {}
         if not env_path.is_file():
             return parsed
@@ -85,12 +90,12 @@ class HostPaths:
         agent_root: Path,
         environ: Optional[Mapping[str, str]] = None,
     ) -> str:
-        """Look up key in environ first, then fall back to agent_root/.env."""
+        """Look up key in environ first, then fall back to state or root .env."""
         env = environ if environ is not None else os.environ
         direct = str(env.get(key) or "").strip().strip("\"'")
         if direct and not direct.startswith(cls.PLACEHOLDER_PREFIX):
             return direct
-        return cls._readDotenvMap(agent_root).get(key, "")
+        return cls._readDotenvMap(agent_root, environ=environ).get(key, "")
 
     @classmethod
     def resolveParentDir(
@@ -230,6 +235,61 @@ class HostPaths:
         if raw:
             return Path(raw).expanduser().resolve()
         return cls.resolveParentDir(agent_root, environ=environ) / "state"
+
+    @classmethod
+    def resolveAgentStateDir(
+        cls,
+        agent_root: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> Path:
+        """Resolve namespaced METACLAW_PARENT/state/agent runtime directory."""
+        return cls.resolveStateDir(agent_root, environ=environ) / "agent"
+
+    @classmethod
+    def resolveTargetStateDir(
+        cls,
+        target_dir: Optional[str | Path] = None,
+        agent_root: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> Path:
+        """Map agent root or provider directory to its state/agent mirror path."""
+        ar = (
+            Path(agent_root).expanduser().resolve()
+            if agent_root is not None
+            else cls.inferAgentRoot(anchor_file=target_dir, environ=environ)
+        )
+        state_root = cls.resolveAgentStateDir(ar, environ=environ)
+        if target_dir is None:
+            return state_root
+        cur = Path(target_dir).expanduser().resolve()
+        if cur == ar:
+            return state_root
+        if cur == state_root or cur.is_relative_to(state_root):
+            return cur
+        if cur.is_relative_to(ar):
+            return state_root / cur.relative_to(ar)
+        return state_root / cur.name
+
+    @classmethod
+    def resolveProfilePath(
+        cls,
+        agent_root: Optional[str | Path] = None,
+        profile_path: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> Path:
+        """Resolve cluster profile.json in state/agent with legacy fallback."""
+        if profile_path is not None:
+            return Path(profile_path).expanduser().resolve()
+        ar = (
+            Path(agent_root).expanduser().resolve()
+            if agent_root is not None
+            else cls.inferAgentRoot(environ=environ)
+        )
+        state_prof = cls.resolveAgentStateDir(ar, environ=environ) / "profile.json"
+        legacy_prof = ar / "profile.json"
+        if state_prof.is_file() or not legacy_prof.is_file():
+            return state_prof
+        return legacy_prof
 
     @classmethod
     def resolveAutoPwd(

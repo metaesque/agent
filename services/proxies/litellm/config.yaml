@@ -30,6 +30,8 @@ model_list:
       # 32GB Control Node, preventing massive KV-cache allocation delays.
       num_ctx: 4096
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   - model_name: medium-model
     litellm_params:
@@ -39,6 +41,8 @@ model_list:
       # Explicitly elevates the KV cache limit for Ollama to prevent prompt truncation
       num_ctx: 32768
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   - model_name: complex-model
     litellm_params:
@@ -52,6 +56,8 @@ model_list:
       # WHY IT MATTERS: Prevents LiteLLM from dropping the socket connection during heavy
       # context eviction and cold-start loading cycles of the 109B model on the compute node.
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   # The critical alias to catch OpenClaw's literal provider string
   - model_name: litellm/complex-model
@@ -62,6 +68,8 @@ model_list:
       num_ctx: 65536
       stop: ["assistant\n", "<|eot|>"]
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   - model_name: frontier-model
     litellm_params:
@@ -69,6 +77,8 @@ model_list:
       api_base: "os.environ/FRONTIER_MODEL_API_BASE"
       api_key: "os.environ/FRONTIER_MODEL_API_KEY"
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   - model_name: prompt-embedding-model
     litellm_params:
@@ -85,21 +95,29 @@ model_list:
     litellm_params:
       model: gemini/gemini-2.5-flash-lite
       api_key: "os.environ/GEMINI_API_KEY"
+    model_info:
+      supports_function_calling: true
 
   - model_name: medium-model-fallback
     litellm_params:
       model: gemini/gemini-2.5-flash
       api_key: "os.environ/GEMINI_API_KEY"
+    model_info:
+      supports_function_calling: true
 
   - model_name: complex-model-fallback
     litellm_params:
       model: gemini/gemini-2.5-pro
       api_key: "os.environ/GEMINI_API_KEY"
+    model_info:
+      supports_function_calling: true
 
   - model_name: frontier-model-fallback
     litellm_params:
       model: gemini/gemini-3.1-pro-preview
       api_key: "os.environ/GEMINI_API_KEY"
+    model_info:
+      supports_function_calling: true
 
   # --------------------------------------------------------------------------
   # ROUTER BINDINGS (System components)
@@ -130,6 +148,8 @@ model_list:
       api_base: "http://host.docker.internal:11434"
       num_ctx: 4096
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
   - model_name: ollama/gemma4:e4b
     litellm_params:
@@ -137,6 +157,8 @@ model_list:
       api_base: "http://host.docker.internal:11434"
       num_ctx: 4096
       request_timeout: 600
+    model_info:
+      supports_function_calling: true
 
 litellm_settings:
   drop_params: true
@@ -147,7 +169,7 @@ litellm_settings:
   success_callbacks: ["json_logs"]
 
 router_settings:
-  routing_strategy: usage-based-routing-v2
+  routing_strategy: least-busy
   routing_strategy_args:
     auto_router_config_path: "/app/router.json"
   fallbacks:

@@ -97,10 +97,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run interactive Control-plane routing and directory customization."""
     args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(__file__)
-    profile_path = (
-        Path(args.profile).expanduser().resolve()
-        if args.profile
-        else (agent_root / "profile.json")
+    profile_path = core.HostPaths.resolveProfilePath(
+        agent_root, profile_path=args.profile
     )
     if not profile_path.is_file():
         print(f"Error: profile.json not found at {profile_path}. Run setup first.")
@@ -121,15 +119,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     strategy = promptRoutingStrategy(profile)
-    profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    dest_prof = (
+        profile_path
+        if args.profile
+        else (core.HostPaths.resolveAgentStateDir(agent_root) / "profile.json")
+    )
+    dest_prof.parent.mkdir(parents=True, exist_ok=True)
+    dest_prof.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    if not args.profile and (agent_root / "profile.json") != dest_prof:
+        (agent_root / "profile.json").unlink(missing_ok=True)
     print(f"  -> Routing Strategy saved: {strategy}")
 
     ws_path, cfg_path = promptHostPaths(agent_root)
     store = core.SecretStore(agent_root=agent_root)
-    env_data = store.loadScope(agent_root, migrate_legacy=True)
+    env_data = store.loadScope(agent_root, migrate_legacy=True, delete_legacy=True)
     env_data["METACLAW_WORKSPACE"] = str(ws_path)
     env_data["METACLAW_CONFIG"] = str(cfg_path)
-    store.saveScope(agent_root, env_data, remove_legacy=False)
+    store.saveScope(agent_root, env_data, remove_legacy=True)
     print("  -> Paths saved to isolated MetaClaw SecretStore.")
     return 0
 

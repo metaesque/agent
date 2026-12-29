@@ -38,16 +38,65 @@ class TestServiceProbe(unittest.TestCase):
             self.assertTrue(docker_probe.is_dockerized)
 
     def test_resolveLogPath(self) -> None:
-        """Resolve default bare-metal provider log file path under services/."""
+        """Prefer state/agent bare-metal log path with legacy in-tree fallback."""
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td).resolve()
+            base = Path(td).resolve()
+            root = base / "workspace" / "src" / "projects" / "agent"
+            prov = root / "services" / "runners" / "ollama"
+            prov.mkdir(parents=True)
             probe = services.ServiceProbe(
-                "runner", "ollama", is_dockerized=False, agent_root=root
+                "runner",
+                "ollama",
+                is_dockerized=False,
+                agent_root=root,
+                environ={},
             )
-            self.assertEqual(
-                probe.resolveLogPath(),
-                root / "services" / "runners" / "ollama" / "ollama.log",
+            state_log = (
+                base
+                / "state"
+                / "agent"
+                / "services"
+                / "runners"
+                / "ollama"
+                / "ollama.log"
             )
+            self.assertEqual(probe.resolveLogPath(), state_log)
+
+            leg_log = prov / "ollama.log"
+            leg_log.write_text("legacy\n", encoding="utf-8")
+            self.assertEqual(probe.resolveLogPath(), leg_log)
+
+            state_log.parent.mkdir(parents=True, exist_ok=True)
+            state_log.write_text("evacuated\n", encoding="utf-8")
+            self.assertEqual(probe.resolveLogPath(), state_log)
+
+    def test_resolvePidPath(self) -> None:
+        """Resolve state/agent/.ollama.pid and detect live PID without explicit path."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            root = base / "workspace" / "src" / "projects" / "agent"
+            (root / "services" / "runners" / "ollama").mkdir(parents=True)
+            state_pid = (
+                base
+                / "state"
+                / "agent"
+                / "services"
+                / "runners"
+                / "ollama"
+                / ".ollama.pid"
+            )
+            state_pid.parent.mkdir(parents=True, exist_ok=True)
+            state_pid.write_text(f"{os.getpid()}\n", encoding="utf-8")
+            probe = services.ServiceProbe(
+                "runner",
+                "ollama",
+                is_dockerized=False,
+                agent_root=root,
+                environ={},
+                runner=lambda cmd: subprocess.CompletedProcess(list(cmd), 1, "", ""),
+            )
+            self.assertEqual(probe.resolvePidPath(), state_pid)
+            self.assertEqual(probe.status(), "running")
 
     def test_status_docker(self) -> None:
         """Return lowercase container state from docker inspect or unknown."""

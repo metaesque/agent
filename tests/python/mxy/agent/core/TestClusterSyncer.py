@@ -88,6 +88,36 @@ class TestClusterSyncer(unittest.TestCase):
             key_file.write_text("PRIVATE", encoding="utf-8")
             self.assertEqual(syncer.resolveSshKey(), str(key_file))
 
+    def test_loadProfile_state(self) -> None:
+        """Prefer evacuated state/agent/profile.json with legacy fallback."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, leg_prof = self._scaffoldCluster(base)
+            syncer = core.ClusterSyncer(
+                agent_root=agent_root, home_dir=base / "home", environ={}
+            )
+            self.assertEqual(len(syncer.loadProfile()["nodes"]), 2)
+
+            state_prof = base / "umbrella" / "state" / "agent" / "profile.json"
+            state_prof.parent.mkdir(parents=True, exist_ok=True)
+            state_prof.write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "hardware": {"ip_address": "100.64.0.1"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            leg_prof.unlink()
+            loaded = syncer.loadProfile()
+            self.assertEqual(len(loaded["nodes"]), 1)
+            self.assertEqual(loaded["nodes"][0]["hostname"], "control")
+
     def test_buildGitProbeCmd(self) -> None:
         """Use --untracked-files=no for dirty check and separate ?? counter."""
         cmd = core.ClusterSyncer.buildGitProbeCmd(

@@ -103,11 +103,9 @@ class ClusterSyncer:
     def loadProfile(
         self, profile_path: Optional[str | Path] = None
     ) -> Dict[str, Any]:
-        """Read and validate cluster profile dictionary from profile.json."""
-        prof_file = (
-            Path(profile_path).expanduser().resolve()
-            if profile_path is not None
-            else (self.agent_root / "profile.json")
+        """Read and validate cluster profile dictionary from state or legacy."""
+        prof_file = HostPaths.resolveProfilePath(
+            self.agent_root, profile_path=profile_path, environ=self.environ
         )
         if not prof_file.is_file():
             raise FileNotFoundError(
