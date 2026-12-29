@@ -119,7 +119,7 @@ setup-local: bootstrap docs | $(PYTHON_BIN) ## Instantiate state .env files acro
 			if [ -f "$$REAL_DIR/Makefile" ]; then \
 				if [ -f "$(AGENT_STATE_DIR)/$$REAL_DIR/.metal" ] || [ -f "$$REAL_DIR/.metal" ] || [ -f "$$REAL_DIR/docker-compose.yml" ]; then \
 					echo "[Setup: $$(hostname)] Instantiating environment for $$REAL_DIR..."; \
-					$(PYTHON_BIN) $(CURDIR)/bin/env_instantiate.py --dir "$(CURDIR)/$$REAL_DIR" -v; \
+					$(PYTHON_BIN) $(CURDIR)/bin/env_instantiate.py --dir "$(CURDIR)/$$REAL_DIR"; \
 				fi; \
 			fi; \
 		fi; \
@@ -232,10 +232,10 @@ status-local: ## Inspect managed Docker and bare-metal services on local host
 	done
 
 models: ## List installed and VRAM-resident Ollama models on local host
-	@if [ -d "services/runners/ollama" ] && [ -f "services/runners/ollama/Makefile" ]; then \
+	@if [ -L "services/runner" ] && [ -f "services/runners/ollama/Makefile" ]; then \
 		$(MAKE) --no-print-directory -C services/runners/ollama models; \
 	else \
-		echo "Ollama runner directory not present on $$(hostname)."; \
+		echo "No active Ollama runner assigned on $$(hostname)."; \
 	fi
 
 sudo-nopasswd: ## Configure passwordless sudo for current operator on local host

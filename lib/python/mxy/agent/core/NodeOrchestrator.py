@@ -476,7 +476,8 @@ class NodeOrchestrator:
         for node in nodes:
             node_ip = self._readHardwareIp(node)
             for svc in (node.get("providers") or {}).keys():
-                var_name = f"ACTIVE_{str(svc).upper()}_HOST"
+                norm_svc = str(svc).upper().replace("-", "_")
+                var_name = f"ACTIVE_{norm_svc}_HOST"
                 if var_name not in resolved_hosts:
                     resolved_hosts[var_name] = node_ip
 
@@ -485,7 +486,8 @@ class NodeOrchestrator:
         for svc in (my_node.get("providers") or {}).keys():
             if svc in self.LOCAL_EDGE_SERVICES:
                 val = my_host if svc in {"collector", "forwarder"} else my_ip
-                resolved_hosts[f"ACTIVE_{str(svc).upper()}_HOST"] = val
+                norm_svc = str(svc).upper().replace("-", "_")
+                resolved_hosts[f"ACTIVE_{norm_svc}_HOST"] = val
 
         lines = [
             "# =====================================================================\n",

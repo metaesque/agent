@@ -221,7 +221,7 @@ class TestNodeOrchestrator(unittest.TestCase):
             self.assertFalse(stale_sym.is_symlink())
 
     def test_writeClusterDns(self) -> None:
-        """Write mode 0600 state/agent/.env.cluster with MESH_BIND_IP."""
+        """Write mode 0600 POSIX-safe .env.cluster keys with MESH_BIND_IP."""
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             agent_root, store = self._buildFixture(base)
@@ -238,7 +238,11 @@ class TestNodeOrchestrator(unittest.TestCase):
                         "hostname": "comp",
                         "planes": ["compute"],
                         "hardware": {"ip_address": "100.64.0.2"},
-                        "providers": {"runner": "ollama", "collector": "telegraf"},
+                        "providers": {
+                            "runner": "ollama",
+                            "acoustic-runner": "stableaudio",
+                            "collector": "telegraf",
+                        },
                     },
                 ]
             }
@@ -255,6 +259,8 @@ class TestNodeOrchestrator(unittest.TestCase):
             self.assertTrue("MESH_BIND_IP=100.64.0.2\n" in txt)
             self.assertTrue("ACTIVE_PROXY_HOST=100.64.0.1\n" in txt)
             self.assertTrue("ACTIVE_RUNNER_HOST=100.64.0.2\n" in txt)
+            self.assertTrue("ACTIVE_ACOUSTIC_RUNNER_HOST=100.64.0.2\n" in txt)
+            self.assertFalse("ACTIVE_ACOUSTIC-RUNNER_HOST" in txt)
             self.assertTrue("ACTIVE_COLLECTOR_HOST=comp\n" in txt)
 
     def test_resolveComputeUrls(self) -> None:

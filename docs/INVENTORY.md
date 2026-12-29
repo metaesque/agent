@@ -4,7 +4,7 @@ Scope: agent | Listed Files: 350 (1.16M)
 ## agent (5 files, 43.6K)
 - .gitignore | 734B 57L 12-29
 - LICENSE | 10.5K 190L 12-28
-- Makefile | 28.0K 621L 12-29
+- Makefile | 27.9K 621L 12-29
 - project.json | 260B 13L 12-29 | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L 12-28
 
@@ -125,12 +125,12 @@ Scope: agent | Listed Files: 350 (1.16M)
 - IMPLEMENTATION.md | 2.5K 57L 08-08
 - ROADMAP.md | 1.9K 47L 08-05
 
-## agent/lib/python/mxy/agent/core (6 files, 87.2K)
+## agent/lib/python/mxy/agent/core (6 files, 87.4K)
 - __init__.py | 230B 7L 12-28
 - ClusterSyncer.py | 27.7K 734L 12-29 | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
 - EnvInstantiator.py | 10.9K 297L 12-29 | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
 - HostPaths.py | 12.2K 318L 12-29 | ✓test; cls:HostPaths(13m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveExternalDir,resolveSecretsDir,+5)
-- NodeOrchestrator.py | 22.1K 560L 12-29 | ✓test; cls:NodeOrchestrator(7m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveMeshBindIp,writeClusterDns,reconcile)
+- NodeOrchestrator.py | 22.2K 562L 12-29 | ✓test; cls:NodeOrchestrator(7m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveMeshBindIp,writeClusterDns,reconcile)
 - SecretStore.py | 14.1K 393L 12-29 | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
 
 ## agent/lib/python/mxy/agent/hardware (4 files, 17.8K)
@@ -524,12 +524,12 @@ Scope: agent | Listed Files: 350 (1.16M)
 ## agent/services/runners/msty (1 files, 888B)
 - index.md | 888B 19L 08-02
 
-## agent/services/runners/ollama (5 files, 20.0K)
+## agent/services/runners/ollama (5 files, 20.4K)
 - .gitignore | 11B 3L 08-04
 - index.md | 1.2K 22L 08-02
 - install.sh | 4.7K 141L 12-29
 - Makefile | 6.3K 144L 12-29
-- pull_models.py | 7.8K 228L 12-29 | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+3
+- pull_models.py | 8.2K 241L 12-29 | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+3
 
 ## agent/services/runners/textgenwebui (1 files, 980B)
 - index.md | 980B 19L 08-02
@@ -575,10 +575,10 @@ Scope: agent | Listed Files: 350 (1.16M)
 ## agent/services/searchers/parallelai (1 files, 46B)
 - index.md | 46B 3L 08-02
 
-## agent/services/searchers/searxng (3 files, 2.6K)
+## agent/services/searchers/searxng (3 files, 3.0K)
 - docker-compose.yml | 800B 27L 12-29
 - index.md | 32B 3L 08-02
-- Makefile | 1.8K 32L 12-28
+- Makefile | 2.2K 33L 12-29
 
 ## agent/services/searchers/searxng/config (1 files, 90B)
 - settings.yml | 90B 7L 06-25
@@ -687,11 +687,11 @@ Scope: agent | Listed Files: 350 (1.16M)
 ## agent/services/visualizers/signoz (1 files, 30B)
 - index.md | 30B 3L 08-02
 
-## agent/tests/python/mxy/agent/core (5 files, 66.8K)
+## agent/tests/python/mxy/agent/core (5 files, 67.1K)
 - TestClusterSyncer.py | 14.6K 382L 12-29 | cli; cls:TestClusterSyncer(12m)
 - TestEnvInstantiator.py | 10.6K 250L 12-29 | cli; cls:TestEnvInstantiator(8m)
 - TestHostPaths.py | 10.8K 264L 12-29 | cli; cls:TestHostPaths(15m)
-- TestNodeOrchestrator.py | 19.1K 481L 12-29 | cli; cls:TestNodeOrchestrator(11m)
+- TestNodeOrchestrator.py | 19.4K 487L 12-29 | cli; cls:TestNodeOrchestrator(11m)
 - TestSecretStore.py | 11.7K 273L 12-29 | cli; cls:TestSecretStore(11m)
 
 ## agent/tests/python/mxy/agent/hardware (3 files, 16.2K)

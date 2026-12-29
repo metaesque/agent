@@ -57,20 +57,28 @@ def loadRunnerConfig(agent_root: Path) -> Dict[str, str]:
     state_root = core.HostPaths.resolveAgentStateDir(agent_root)
     ollama_dir = agent_root / "services" / "runners" / "ollama"
     gw_dir = agent_root / "services" / "gateways" / "openclaw"
+    has_gateway = (agent_root / "services" / "gateway").is_symlink()
 
-    for env_file in (
+    env_files: List[Path] = [
         state_root / "services" / "runners" / "ollama" / ".env",
-        state_root / "services" / "gateways" / "openclaw" / ".env",
         state_root / ".env",
         state_root / ".env.cluster",
         ollama_dir / ".env",
-        gw_dir / ".env",
         agent_root / ".env",
-    ):
+    ]
+    scope_dirs: List[Path] = [ollama_dir, agent_root]
+    if has_gateway:
+        env_files.insert(
+            1, state_root / "services" / "gateways" / "openclaw" / ".env"
+        )
+        env_files.append(gw_dir / ".env")
+        scope_dirs.insert(1, gw_dir)
+
+    for env_file in env_files:
         _readDotenv(env_file, cfg)
 
     store = core.SecretStore(agent_root=agent_root)
-    for scope_dir in (ollama_dir, gw_dir, agent_root):
+    for scope_dir in scope_dirs:
         for key, val in store.loadScope(scope_dir).items():
             if key not in cfg and val is not None:
                 cfg[str(key)] = str(val)
@@ -194,18 +202,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or cfg.get("OLLAMA_TARGET_MODELS")
         or ""
     )
-    judge_model = str(
-        os.environ.get("OPENCLAW_JUDGE_MODEL")
-        or cfg.get("OPENCLAW_JUDGE_MODEL")
-        or ""
+    has_gateway = (agent_root / "services" / "gateway").is_symlink()
+    judge_model = (
+        str(
+            os.environ.get("OPENCLAW_JUDGE_MODEL")
+            or cfg.get("OPENCLAW_JUDGE_MODEL")
+            or ""
+        )
+        if has_gateway
+        else ""
     )
 
     tokens: List[str] = []
     for tok in f"{target_models} {judge_model}".split():
-        cleaned = re.sub(r"^ollama(_chat)?/", "", tok.strip("\"' "))
+        cleaned = re.sub(r"^ollama(_chat)?/", "", tok.strip("\"'[] "))
         if (
             cleaned
-            and cleaned != "judge-model"
+            and not cleaned.endswith("-model")
             and not cleaned.startswith("gemini/")
             and not cleaned.startswith("change_me_to_")
         ):

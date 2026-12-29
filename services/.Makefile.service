@@ -42,6 +42,8 @@ RELDB_ENV_FILE := $(AGENT_STATE_DIR)/services/$(RELDB_TARGET)/.env
 PROXY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(PROXY_TARGET)/.env
 GATEWAY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(GATEWAY_TARGET)/.env
 
+PASSIVE_SERVICE_GOALS := down pre-down post-down clean-state clobber-data status logs models check-logs
+
 -include $(AGENT_STATE_DIR)/.env
 -include $(AGENT_STATE_DIR)/.env.cluster
 -include $(RELDB_ENV_FILE)
@@ -79,14 +81,18 @@ define h3_title
 	echo "--"
 endef
 
+ifneq ($(strip $(filter-out $(PASSIVE_SERVICE_GOALS),$(MAKECMDGOALS)))$(if $(MAKECMDGOALS),,default),)
 $(AGENT_STATE_DIR)/.env: $(FRAMEWORK_ROOT)/.env.template
-	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(FRAMEWORK_ROOT)" $(if $(filter down clean-state clobber-data,$(MAKECMDGOALS)),--teardown)
+	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(FRAMEWORK_ROOT)"
 
 $(SERVICE_ENV_FILE): $(SERVICE_SRC_DIR)/.env.template
 	@echo "[$(SERVICE_NAME)] Validating environment configuration..."
-	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(SERVICE_SRC_DIR)" $(if $(filter down clean-state clobber-data,$(MAKECMDGOALS)),--teardown)
+	@$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/env_instantiate.py --dir "$(SERVICE_SRC_DIR)"
 
 .env: $(if $(wildcard $(SERVICE_SRC_DIR)/.env.template),$(SERVICE_ENV_FILE),)
+else
+.env:
+endif
 
 ifeq ($(strip $(EXTERNAL_DRIVE_PATH)),)
 EXTERNAL_DRIVE_PATH := $(shell PYTHONPATH="$(MXY_PY_PATH)" $(SYS_PYTHON) -c 'from mxy.agent import core; print(core.HostPaths.resolveExternalDir("$(FRAMEWORK_ROOT)"))' 2>/dev/null || echo "$(FRAMEWORK_ROOT)/external/metaclaw")
