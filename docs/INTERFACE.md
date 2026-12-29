@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-29 10:45:57. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 17:29:31. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -55,7 +55,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveProfilePath(cls, agent_root: Optional[str | Path] = None, profile_path: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve cluster profile.json in state/agent with legacy fallback.
   - resolveAutoPwd(cls, target_dir: str | Path, explicit_default: Optional[str] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve AUTO_PWD template placeholders relative to parent or service dir.
 
-### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (562 lines, 22,764 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
+### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (749 lines, 31,299 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
 
 - Summary: Zero-CWD node service symlink, provider secret, and cluster DNS enforcer.
 - WMC Imports: mxy.core (platform)
@@ -65,6 +65,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - isAmdApuLinux(cls, hw_dict: Mapping[str, Any], cpuinfo_text: Optional[str] = None, cpuinfo_path: str | Path = '/proc/cpuinfo') -> bool - Return True when Linux node hardware requires Ollama Vulkan iGPU.
   - loadServicesMap(self) -> Dict[str, Dict[str, Any]] - Load service UID metadata from services/*/.service.json files.
   - resolveComputeUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], port: int = 11434) -> List[str] - Collect deduplicated Ollama base URLs across active compute nodes.
+  - resolveTierUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], ollama_port: int = 11434, vllm_port: int = 8000) -> Dict[str, List[str]] - Resolve Dual-Spark vLLM primary URLs and Ollama specialty URLs.
   - resolveMeshBindIp(cls, my_node: Mapping[str, Any], cluster_nodes: Sequence[Mapping[str, Any]]) -> str - Resolve host bind IP preferring Tailscale CGNAT/mesh IP over loopback.
   - writeClusterDns(self, profile: Mapping[str, Any], my_node: Mapping[str, Any]) -> Path - Render state/agent/.env.cluster ACTIVE_<SVC>_HOST and MESH_BIND_IP.
   - reconcile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Reconcile symlinks, provider secrets, state .env files, and DNS.
@@ -134,12 +135,14 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - isRunning(self) -> bool - Return True when the underlying container or process is running.
   - logs(self, tail: int = 50) -> str - Retrieve the trailing N log lines from Docker or bare-metal log file.
 
-### agent/lib/python/mxy/agent/taxonomy/ClusterPlanner.py (256 lines, 8,942 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestClusterPlanner.py))
+### agent/lib/python/mxy/agent/taxonomy/ClusterPlanner.py (299 lines, 10,975 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestClusterPlanner.py))
 
 - Summary: Cluster plane-eviction and matrix-driven service provider assignment.
 - WMC Imports: mxy.agent (core)
 - Class ClusterPlanner - Reconciles cluster node planes and assigns matrix or fallback providers.
   - __init__(self, catalog: Optional[ServiceCatalog] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind ServiceCatalog instance used for plane and matrix lookups.
+  - isSparkGb10(hw: Mapping[str, Any]) -> bool - Return True when node hardware identifies an NVIDIA GB10/Blackwell host.
+  - reconcileProfile(self, profile: Dict[str, Any], routing_strategy: Optional[str] = None, semantic_granularity: Optional[str] = None, service_routing: Optional[Mapping[str, Any]] = None, default_order: Optional[Sequence[str]] = None) -> Dict[str, Any] - Re-evaluate providers across all existing profile nodes atomically.
   - updateCluster(self, profile: Dict[str, Any], current_hostname: str, tier: int | str, planes: Sequence[str], hardware_info: Mapping[str, Any], require_wan: bool, is_headless: bool, order_prefs: Sequence[str], service_routing: Optional[Mapping[str, Any]] = None) -> Dict[str, Any] - Reconcile cluster planes and assign service providers across all nodes.
 
 ### agent/lib/python/mxy/agent/taxonomy/DocCompiler.py (432 lines, 18,697 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestDocCompiler.py))

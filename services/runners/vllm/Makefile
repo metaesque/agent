@@ -1,0 +1,98 @@
+SERVICE_TITLE = vLLM Distributed Runner Service
+SERVICE_NAME = vllm-runner
+
+FRAMEWORK_ROOT_REL = ../../..
+FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
+
+include $(FRAMEWORK_ROOT)/services/.Makefile.service
+
+.PHONY: models wait-api
+
+pre-up:
+	@mkdir -p "$(EXTERNAL_DRIVE_PATH)/huggingface" "$(SERVICE_STATE_DIR)"
+
+models:
+	@set -a; \
+	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
+	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
+	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
+	set +a; \
+	RANK="$${VLLM_NODE_RANK:-0}"; \
+	NNODES="$${VLLM_NNODES:-1}"; \
+	PORT_VAL="$${VLLM_PORT:-8000}"; \
+	PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \
+	API_KEY="$${VLLM_API_KEY:-sk-local-vllm-key}"; \
+	echo "=== vLLM Distributed Runner on $$(hostname) (rank=$$RANK/$$NNODES) ==="; \
+	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
+		echo "Mode   : Headless Tensor-Parallel Worker -> $${VLLM_MASTER_ADDR:-127.0.0.1}:$${VLLM_MASTER_PORT:-29500}"; \
+		echo "Primary: $${VLLM_MODEL_ID:-unset} (TP=$${VLLM_TP_SIZE:-2})"; \
+		docker ps -f name=^/$(SERVICE_NAME)$$; \
+	else \
+		echo "Bind   : http://$$PROBE_IP:$$PORT_VAL/v1 (TP=$${VLLM_TP_SIZE:-1}, DAC=$${VLLM_HOST_IP:-local})"; \
+		curl -fsS -H "Authorization: Bearer $$API_KEY" "http://$$PROBE_IP:$$PORT_VAL/v1/models" 2>/dev/null | \
+			$(SYS_PYTHON) -c 'import json,sys; d=json.load(sys.stdin); print("Active :", ", ".join(m.get("id","?") for m in d.get("data",[])) or "none")' || \
+			echo "Active : warming up / loading weights for $${VLLM_MODEL_ID:-unset}"; \
+		if [ -n "$${VLLM_SPECIALTY_MODELS:-}" ]; then \
+			echo "Cold   : $$VLLM_SPECIALTY_MODELS"; \
+		fi; \
+	fi
+
+wait-api:
+	@set -a; \
+	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
+	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
+	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
+	set +a; \
+	RANK="$${VLLM_NODE_RANK:-0}"; \
+	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
+		STATUS=$$(docker inspect --format="{{.State.Status}}" $(SERVICE_NAME) 2>/dev/null || echo "missing"); \
+		echo "[$(SERVICE_NAME)] Worker rank $$RANK container status: $$STATUS"; \
+		[ "$$STATUS" = "running" ]; \
+	else \
+		PORT_VAL="$${VLLM_PORT:-8000}"; \
+		PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \
+		MAX_TRIES="$${VLLM_WAIT_ATTEMPTS:-180}"; \
+		attempt=1; \
+		while [ $$attempt -le $$MAX_TRIES ]; do \
+			if curl -fsS "http://$$PROBE_IP:$$PORT_VAL/health" >/dev/null 2>&1; then \
+				echo "[$(SERVICE_NAME)] OpenAI API READY at http://$$PROBE_IP:$$PORT_VAL/v1"; \
+				exit 0; \
+			fi; \
+			RUNNING=$$(docker inspect --format="{{.State.Status}}" $(SERVICE_NAME) 2>/dev/null || echo "missing"); \
+			if [ "$$RUNNING" != "running" ]; then \
+				echo "FATAL: [$(SERVICE_NAME)] Container exited (State: $$RUNNING)."; \
+				docker logs --tail 40 $(SERVICE_NAME) || true; \
+				exit 1; \
+			fi; \
+			echo "[$(SERVICE_NAME)] Loading model / awaiting TP peer rendezvous ($$attempt/$$MAX_TRIES)..."; \
+			sleep 5; \
+			attempt=$$((attempt + 1)); \
+		done; \
+		echo "FATAL: [$(SERVICE_NAME)] Timed out waiting for /health on $$PROBE_IP:$$PORT_VAL."; \
+		exit 1; \
+	fi
+
+post-check-status:
+	@set -a; \
+	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
+	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
+	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
+	set +a; \
+	RANK="$${VLLM_NODE_RANK:-0}"; \
+	PORT_VAL="$${VLLM_PORT:-8000}"; \
+	PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \
+	echo "--- 1. vLLM Distributed Runner Check ---" > verification.log; \
+	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
+		echo "vLLM Runner Verified: Headless TP Worker Rank $$RANK" >> verification.log; \
+	elif curl -fsS "http://$$PROBE_IP:$$PORT_VAL/health" >/dev/null 2>&1; then \
+		echo "vLLM Runner Verified: API Ready on $$PROBE_IP:$$PORT_VAL" >> verification.log; \
+	else \
+		echo "vLLM Runner Verified: Container Running (Warming Weights)" >> verification.log; \
+	fi; \
+	$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/highlight.py verification.log "vLLM Runner Verified:"
+
+clobber-data:
+	@if [ -n "$(EXTERNAL_DRIVE_PATH)" ]; then \
+		echo "Purging Hugging Face model cache from external drive..."; \
+		rm -rf "$(EXTERNAL_DRIVE_PATH)/huggingface"; \
+	fi

@@ -11,6 +11,7 @@ from .ServiceCatalog import ServiceCatalog
 class ClusterPlanner:
     """Reconciles cluster node planes and assigns matrix or fallback providers."""
 
+    DEFAULT_ORDER: Sequence[str] = ("cost", "safety", "resources")
     DEFAULT_FALLBACKS: Mapping[str, str] = {
         "gateway": "openclaw",
         "proxy": "litellm",
@@ -52,6 +53,14 @@ class ClusterPlanner:
         self.catalog: ServiceCatalog = catalog or ServiceCatalog(
             agent_root=agent_root, environ=environ
         )
+
+    @staticmethod
+    def isSparkGb10(hw: Mapping[str, Any]) -> bool:
+        """Return True when node hardware identifies an NVIDIA GB10/Blackwell host."""
+        if str(hw.get("os") or "") != "Linux":
+            return False
+        gpu = str(hw.get("gpu_detected") or "").upper()
+        return "GB10" in gpu or "BLACKWELL" in gpu or "DGX SPARK" in gpu
 
     @staticmethod
     def _upsertNode(
@@ -147,6 +156,7 @@ class ClusterPlanner:
         n_os = str(hw.get("os") or "Linux")
         headless = bool(hw.get("headless", False))
         n_wan = bool(node.get("require_wan", False))
+        n_planes = list(node.get("planes") or [])
         n_order = ",".join(str(x) for x in (node.get("order_prefs") or default_order))
 
         raw_tier = node.get("tier", 0)
@@ -159,8 +169,12 @@ class ClusterPlanner:
 
         prov_uid: Optional[str] = None
         metal = False
+        if svc_key == "runner" and node.get("runner_provider"):
+            prov_uid = str(node["runner_provider"]).strip()
+            metal = prov_uid == "ollama"
+
         matrix = svc_data.get("matrix")
-        if isinstance(matrix, Mapping):
+        if not prov_uid and isinstance(matrix, Mapping):
             for t_key in tier_keys:
                 os_map = matrix.get(t_key)
                 if isinstance(os_map, Mapping) and isinstance(
@@ -175,6 +189,14 @@ class ClusterPlanner:
         if not prov_uid:
             if svc_key == "sandbox":
                 prov_uid = "docker-dood" if n_os == "Darwin" else "gvisor"
+            elif (
+                svc_key == "runner"
+                and "compute" in n_planes
+                and "control" not in n_planes
+                and cls.isSparkGb10(hw)
+            ):
+                prov_uid = "vllm"
+                metal = False
             else:
                 prov_uid = cls.DEFAULT_FALLBACKS.get(svc_key)
             if svc_key == "runner" and prov_uid == "ollama":
@@ -209,6 +231,42 @@ class ClusterPlanner:
                 resolved[svc_key] = spec
         return resolved
 
+    def reconcileProfile(
+        self,
+        profile: Dict[str, Any],
+        routing_strategy: Optional[str] = None,
+        semantic_granularity: Optional[str] = None,
+        service_routing: Optional[Mapping[str, Any]] = None,
+        default_order: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Any]:
+        """Re-evaluate providers across all existing profile nodes atomically."""
+        if routing_strategy:
+            profile["routing_strategy"] = str(routing_strategy).strip()
+        if semantic_granularity:
+            profile["semantic_granularity"] = str(semantic_granularity).strip()
+        if service_routing is not None:
+            merged_routing = dict(profile.get("service_routing") or {})
+            merged_routing.update(dict(service_routing))
+            profile["service_routing"] = merged_routing
+
+        s_routing = profile.get("service_routing") or {}
+        order_fallback = list(default_order or self.DEFAULT_ORDER)
+        struct = self.catalog.loadStructure()
+        all_planes = struct.get("planes") or {}
+        all_services = struct.get("services") or {}
+
+        nodes: List[Dict[str, Any]] = list(profile.get("nodes") or [])
+        for node in nodes:
+            n_order = list(node.get("order_prefs") or order_fallback)
+            assigned = self._assignServices(node, all_planes, s_routing)
+            node["providers"] = self._resolveProviders(
+                node, assigned, all_services, n_order
+            )
+        profile["nodes"] = [
+            n for n in nodes if n.get("planes") or n.get("providers")
+        ]
+        return profile
+
     def updateCluster(
         self,
         profile: Dict[str, Any],
@@ -224,7 +282,6 @@ class ClusterPlanner:
         """Reconcile cluster planes and assign service providers across all nodes."""
         if service_routing is not None:
             profile["service_routing"] = dict(service_routing)
-        s_routing = profile.get("service_routing") or {}
         nodes: List[Dict[str, Any]] = list(profile.get("nodes") or [])
         profile["nodes"] = nodes
 
@@ -239,18 +296,4 @@ class ClusterPlanner:
             order_prefs=order_prefs,
         )
         self._evictPlanes(nodes, current_hostname, planes)
-
-        struct = self.catalog.loadStructure()
-        all_planes = struct.get("planes") or {}
-        all_services = struct.get("services") or {}
-
-        for node in nodes:
-            assigned = self._assignServices(node, all_planes, s_routing)
-            node["providers"] = self._resolveProviders(
-                node, assigned, all_services, order_prefs
-            )
-
-        profile["nodes"] = [
-            n for n in nodes if n.get("planes") or n.get("providers")
-        ]
-        return profile
+        return self.reconcileProfile(profile, default_order=order_prefs)

@@ -36,6 +36,72 @@ HANDLED_YAML_KEYS = frozenset(
 )
 
 
+def resolveAgentTools(
+    raw_tools: Any,
+    enabled_plugins: Sequence[str] = ("searxng",),
+) -> tuple[Dict[str, Any], List[str]]:
+    """Map YAML tools to callable OpenClaw IDs or minimal toolless profile."""
+    registered = {
+        "read",
+        "write",
+        "edit",
+        "apply_patch",
+        "exec",
+        "bash",
+        "process",
+        "sessions_list",
+        "sessions_history",
+        "sessions_send",
+        "sessions_spawn",
+        "sessions_yield",
+        "subagents",
+        "session_status",
+        "memory_search",
+        "memory_get",
+        "web_fetch",
+        "image",
+        "browser",
+    }
+    if "searxng" in enabled_plugins:
+        registered.add("web_search")
+
+    aliases: Mapping[str, Sequence[str]] = {
+        "read_workspace_file": ("read",),
+        "write_workspace_file": ("write", "edit"),
+        "file_write": ("write", "edit"),
+        "execute_shell_command": ("exec",),
+        "run_python_script": ("exec",),
+        "run_test_suite": ("exec",),
+        "extract_url_text": ("web_fetch",),
+    }
+
+    declared: List[str] = []
+    for item in raw_tools or []:
+        if isinstance(item, str) and item.strip():
+            declared.append(item.strip())
+        elif isinstance(item, Mapping) and item.get("name"):
+            declared.append(str(item["name"]).strip())
+
+    allowed: List[str] = []
+    pruned: List[str] = []
+    for name in declared:
+        mapped = aliases.get(name, (name,))
+        matched = [t for t in mapped if t in registered]
+        if matched:
+            for tool_id in matched:
+                if tool_id not in allowed:
+                    allowed.append(tool_id)
+        elif name not in pruned:
+            pruned.append(name)
+
+    if not allowed:
+        return {"profile": "minimal"}, pruned
+
+    tools_cfg: Dict[str, Any] = {"profile": "full", "allow": allowed}
+    if "sessions_send" in allowed and "sessions_spawn" not in allowed:
+        tools_cfg["deny"] = ["sessions_spawn"]
+    return tools_cfg, pruned
+
 def buildParser() -> argparse.ArgumentParser:
     """Build zero-CWD CLI parser for OpenClaw gateway state patching."""
     parser = argparse.ArgumentParser(
@@ -109,18 +175,22 @@ def loadRuntimeSettings(agent_root: Path) -> Dict[str, str]:
 def resolveRoutingProfile(agent_root: Path) -> tuple[str, str]:
     """Return active OpenClaw plugin strategy and semantic granularity."""
     prof_path = core.HostPaths.resolveProfilePath(agent_root)
+    valid_strategies = {
+        "pass_through",
+        "lexical_predictive",
+        "semantic_predictive",
+    }
     strategy = "lexical_predictive"
     granularity = "flat"
     if prof_path.is_file():
         try:
             prof = json.loads(prof_path.read_text(encoding="utf-8"))
-            raw = str(prof.get("routing_strategy") or "lexical_predictive")
-            strategy = (
-                "lexical_predictive"
-                if raw == "semantic_predictive"
-                else raw
-            )
-            granularity = str(prof.get("semantic_granularity") or "flat")
+            raw = str(prof.get("routing_strategy") or "").strip()
+            if raw in valid_strategies:
+                strategy = raw
+            gran_raw = str(prof.get("semantic_granularity") or "").strip()
+            if gran_raw in {"flat", "hierarchical"}:
+                granularity = gran_raw
         except (OSError, ValueError):
             pass
     return strategy, granularity
@@ -133,13 +203,14 @@ def provisionWorkspacePlugin(
     plugin_dir = (
         workspace_dir / ".openclaw" / "extensions" / "metaclaw-routing"
     )
-    module_path = _SERVICE_DIR / "modules" / "routing" / f"{strategy}.js"
+    routing_dir = _SERVICE_DIR / "modules" / "routing"
+    module_path = routing_dir / f"{strategy}.js"
     if module_path.is_file():
         plugin_dir.mkdir(parents=True, exist_ok=True)
         manifest = {
             "id": "metaclaw-routing",
             "name": "MetaClaw Routing Hook",
-            "description": "Lexical and Predictive LLM routing.",
+            "description": "Lexical, semantic, and predictive LLM routing.",
             "configSchema": {
                 "type": "object",
                 "additionalProperties": False,
@@ -152,6 +223,11 @@ def provisionWorkspacePlugin(
         (plugin_dir / "index.ts").write_text(
             module_path.read_text(encoding="utf-8"), encoding="utf-8"
         )
+        lexical_helper = routing_dir / "lexical_predictive.js"
+        if strategy == "semantic_predictive" and lexical_helper.is_file():
+            (plugin_dir / "lexical_predictive.js").write_text(
+                lexical_helper.read_text(encoding="utf-8"), encoding="utf-8"
+            )
         print(
             f"SUCCESS: Provisioned Native Workspace Plugin '{strategy}' "
             f"in {plugin_dir}."
@@ -247,6 +323,7 @@ def applyBaselineGatewayConfig(
     searx_entry["enabled"] = True
     setdefaultPath(searx_entry, ["config", "webSearch"])["baseUrl"] = searx_url
     setdefaultPath(data, ["tools", "web", "search"])["provider"] = "searxng"
+    setdefaultPath(data, ["tools", "web", "fetch"])["enabled"] = True
 
     for prov_key in ("openai", "litellm"):
         prov = setdefaultPath(data, ["models", "providers", prov_key])
@@ -266,7 +343,7 @@ def _parseAgentYaml(
     rel_parts = yf.relative_to(agents_root).as_posix().split("/")
     name = Path(rel_parts[-1]).stem
     if len(rel_parts) > 1:
-        team_dirs = rel_parts[: -1]
+        team_dirs = rel_parts[:-1]
         team_path = "/".join(team_dirs)
         agent_id = f"{'_'.join(team_dirs)}_{name}"
         ws_ref = f"~/.openclaw/workspace/agents/{team_path}/{name}"
@@ -293,17 +370,14 @@ def _parseAgentYaml(
             params["temperature"] = constraints["temperature"]
     entry["params"] = params
 
-    allowed_tools: List[str] = []
-    for item in raw_doc.get("tools") or []:
-        if isinstance(item, str):
-            allowed_tools.append(item)
-        elif isinstance(item, Mapping) and "name" in item:
-            allowed_tools.append(str(item["name"]))
-    entry["tools"] = {"profile": "coding"}
-    if allowed_tools:
-        entry["tools"]["allow"] = allowed_tools
-    if "sessions_send" in allowed_tools:
-        entry["tools"]["deny"] = ["sessions_spawn"]
+    tools_cfg, pruned_tools = resolveAgentTools(raw_doc.get("tools"))
+    entry["tools"] = tools_cfg
+    if pruned_tools:
+        joined = ", ".join(pruned_tools)
+        print(
+            f"[Notice] {agent_id}: pruned unregistered tools ({joined}); "
+            f"profile={tools_cfg['profile']}."
+        )
 
     unhandled = set(raw_doc.keys()) - HANDLED_YAML_KEYS
     if unhandled:

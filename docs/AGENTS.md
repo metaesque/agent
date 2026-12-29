@@ -4,39 +4,54 @@ Agents modifying agent MUST enforce these project-specific invariants:
 
 - **Uniform Multi-Host Geometry:** Anchor paths strictly via
   mxy.agent.core.HostPaths without relying on process working directory. All
-  laptop, control, and compute hosts place metaxy at
+  laptop, control, and headless compute hosts place metaxy at
   METACLAW_PARENT/workspace/src/projects and agent at
   METACLAW_PARENT/workspace/src/projects/agent.
 - **Three-Tier Secret and Runtime State Isolation:** Store raw credentials and
-  generated tokens strictly as mode 0600 per-scope JSON files under
+  generated passwords strictly as mode 0600 per-scope JSON files under
   ~/.config/mxy/agent/secrets/ via mxy.agent.core.SecretStore, with explicit
-  age-encrypted disaster-recovery archives written to
-  METACLAW_CONFIG/secrets.age via magent secrets. Keep private hardware
-  overlays in METACLAW_CONFIG or gitignored agent/data/local, and route all
+  age-encrypted disaster-recovery archives at METACLAW_CONFIG/secrets.age via
+  magent secrets. Keep private hardware overlays in METACLAW_CONFIG, route all
   rendered dotenv files, .env.cluster, profile.json, router.json,
   utterances-agents.yaml, service stamps, bare-metal PID/log files, and mutable
-  OpenClaw config/ directories into METACLAW_PARENT/state/agent/.
-- **Plane-Scoped Bindings and Multi-Node Tool Routing:** Bind internal-bridge
-  and local-operator host ports to 127.0.0.1 (with Redis requirepass enforced)
-  and cross-node mesh endpoints to NodeOrchestrator-resolved MESH_BIND_IP.
-  Declare model_info supports_function_calling true on tool-capable ollama_chat
-  tiers, intersect ToolCallInterceptor candidates against declared request
-  tools, and distribute compute load across COMPUTE_RUNNER_URLS.
-- **Option 1B Subpackages and 1:1 Seatbelt Tests:** Partition library classes
-  across mxy.agent.core, mxy.agent.hardware, mxy.agent.taxonomy, and
-  mxy.agent.services using PascalCase classes, camelCase methods with TitleCase
-  acronyms, relative imports for same-subpackage siblings, and
-  enclosing-subpackage imports across subpackages and mxy.core. Maintain 1:1
-  TestClass suites under agent/tests/python/mxy/agent/ using injected
-  subprocess and TemporaryDirectory seams.
-- **Split Makefile Inheritance and Port Assignment:** Top-level agent/Makefile
-  includes ../.Makefile.inherit for workspace targets while all 41 service
-  Makefiles under agent/services/ include services/.Makefile.service. Expose
-  self-contained verb targets and %-pattern rules without variable wrappers,
-  bind local BorgWebServer endpoints to loopback port 7713, and route CLI
-  subcommands through magent.
-- **Cluster SHA Parity and Gitignore Hygiene:** Route distributed Git pulls and
-  status checks through mxy.agent.core.ClusterSyncer with fail-closed HEAD SHA
-  parity checks. Update agent/.gitignore and agent/services/.gitignore
-  alongside new runtime artifacts, keeping real provider directories
-  services/ci/ and services/iam/ tracked.
+  OpenClaw config/ directories into METACLAW_PARENT/state/agent/, and forbid
+  agents from mutating gateway configuration directly at runtime.
+- **Plane-Scoped Bindings, Container Naming, and Immutable Templates:** Bind
+  internal-bridge and local-operator ports to 127.0.0.1 (with Redis requirepass
+  enforced) and cross-node mesh endpoints to NodeOrchestrator-resolved
+  MESH_BIND_IP. Name managed Docker containers PROVIDER-SERVICE (such as
+  telegraf-collector or searxng-searcher), pin explicit release tags in
+  .env.template files with inline educational commentary (what the setting
+  does, why the minimal default was chosen, and how to scale), and localize
+  bare-metal binaries inside their provider tree (such as
+  services/runners/ollama/bin/ollama).
+- **Asymmetric Multi-Node Runners and APU Vulkan Rules:** Keep the low-latency
+  Judge hot on control via bare-metal Ollama, assign containerized multi-node
+  RoCEv2 vLLM across Linux NVIDIA GB10 compute nodes for concurrent
+  PagedAttention serving of medium-model and complex-model, and dedicate APU
+  media hosts to hot ComfyUI, Stable Audio, and Kokoro TTS with cold-swap
+  specialty Ollama models (scout-model). On Linux AMD APUs, preserve
+  OLLAMA_VULKAN=1, OLLAMA_IGPU_ENABLE=1, ROCR_VISIBLE_DEVICES=none, libvulkan1,
+  mesa-vulkan-drivers, and render/video group membership; never set
+  HIP_VISIBLE_DEVICES=-1.
+- **Registered-Tool Intersection and Persona IDs:** Reference workspace agents
+  strictly by canonical TEAM_MEMBER IDs (such as software_dev or finance_lead)
+  while preserving top-level orchestrator_chat, orchestrator_code,
+  orchestrator_image, and orchestrator_video entrypoints. In patch_routing.py,
+  map workspace tool aliases and intersect declared YAML tools against
+  registered OpenClaw core and enabled-plugin tools, downgrading zero-match
+  personas to minimal profile rather than failing open to coding tools.
+- **Provider Agnosticism, Option 1B Subpackages, and 1:1 Seatbelt Tests:**
+  Query hardware capabilities via mxy.agent.hardware.HardwareRegistry and
+  service health via mxy.agent.services.ServiceProbe rather than hardcoding
+  hostnames or provider CLIs. Partition classes across mxy.agent.core,
+  mxy.agent.hardware, mxy.agent.taxonomy, and mxy.agent.services with 1:1 Python
+  unit tests under agent/tests/python/mxy/agent/ and Node tests under
+  agent/tests/javascript/.
+- **Split Makefile Inheritance, Native SSH, and Gitignore Hygiene:** Top-level
+  agent/Makefile includes ../.Makefile.inherit while all service Makefiles
+  include services/.Makefile.service. Invoke host OpenSSH ssh and scp binaries
+  via subprocess (never paramiko or fabric, which reject Tailscale none auth),
+  enforce cross-node SHA parity via mxy.agent.core.ClusterSyncer, bind local
+  BorgWebServer UIs to port 7713, and keep real directories services/ci/ and
+  services/iam/ tracked in services/.gitignore.

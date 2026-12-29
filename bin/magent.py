@@ -58,6 +58,7 @@ def buildParser() -> argparse.ArgumentParser:
         "Available subcommands:",
         "  doctor        Inspect zero-CWD HostPaths, secrets root, and node state.",
         "  secrets       Encrypt or restore mode 0600 SecretStore scopes via age.",
+        "  topology      Reconcile compute runner delegation and routing in profile.json.",
     ]
     for sub_name, (_script, summary_txt) in SUBCOMMAND_SCRIPTS.items():
         lines.append(f"  {sub_name:<12}  {summary_txt}")
@@ -78,8 +79,8 @@ def buildParser() -> argparse.ArgumentParser:
         default=None,
         metavar="SUBCOMMAND",
         help=(
-            "Target subcommand (doctor, secrets, status, pull, setup, "
-            "orchestrate, env, todo)."
+            "Target subcommand (doctor, secrets, topology, status, pull, "
+            "setup, orchestrate, env, todo)."
         ),
     )
     parser.add_argument(
@@ -257,6 +258,110 @@ def runSecrets(agent_root: Path, argv: Sequence[str]) -> int:
         )
     return 0
 
+def buildTopologyParser() -> argparse.ArgumentParser:
+    """Build zero-CWD argument parser for non-interactive profile reconciliation."""
+    top_parser = argparse.ArgumentParser(
+        prog="magent topology",
+        description="Reconcile compute runner hosts and OpenClaw routing strategy.",
+    )
+    top_parser.add_argument(
+        "--runners",
+        default=None,
+        help="Comma-separated compute hostnames assigned to LLM runner service.",
+    )
+    top_parser.add_argument(
+        "--routing-strategy",
+        choices=["pass_through", "lexical_predictive", "semantic_predictive"],
+        default=None,
+        help="Update OpenClaw gateway prompt routing strategy in profile.json.",
+    )
+    top_parser.add_argument(
+        "--granularity",
+        choices=["flat", "hierarchical"],
+        default=None,
+        help="Optional semantic routing granularity when using semantic_predictive.",
+    )
+    top_parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional explicit override path for cluster profile.json.",
+    )
+    top_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON topology summary.",
+    )
+    return top_parser
+
+
+def runTopology(agent_root: Path, argv: Sequence[str]) -> int:
+    """Update profile.json runner routing and recompute per-node providers."""
+    from mxy.agent import taxonomy  # ClusterPlanner
+
+    top_parser = buildTopologyParser()
+    if argv and argv[0] in ("-h", "--help"):
+        top_parser.print_help()
+        return 0
+    parsed = top_parser.parse_args(list(argv))
+    prof_path = core.HostPaths.resolveProfilePath(
+        agent_root, profile_path=parsed.profile
+    )
+    if not prof_path.is_file():
+        sys.stderr.write(f"FATAL: profile.json not found at {prof_path}.\n")
+        return 1
+
+    profile = json.loads(prof_path.read_text(encoding="utf-8"))
+    known_hosts = {str(n.get("hostname") or "") for n in profile.get("nodes") or []}
+    routing_patch: Optional[Dict[str, Any]] = None
+    if parsed.runners is not None:
+        picks = [
+            h.strip()
+            for h in str(parsed.runners).replace(" ", ",").split(",")
+            if h.strip()
+        ]
+        unknown = [h for h in picks if h not in known_hosts]
+        if not picks or unknown:
+            sys.stderr.write(
+                f"FATAL: Invalid runner host(s) {unknown or picks}; "
+                f"known nodes: {sorted(known_hosts)}.\n"
+            )
+            return 1
+        routing_patch = {"runner": picks}
+
+    planner = taxonomy.ClusterPlanner(agent_root=agent_root)
+    updated = planner.reconcileProfile(
+        profile,
+        routing_strategy=parsed.routing_strategy,
+        semantic_granularity=parsed.granularity,
+        service_routing=routing_patch,
+    )
+    dest = (
+        prof_path
+        if parsed.profile
+        else (core.HostPaths.resolveAgentStateDir(agent_root) / "profile.json")
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+
+    summary = {
+        "ok": True,
+        "profile_path": str(dest),
+        "routing_strategy": updated.get("routing_strategy", "lexical_predictive"),
+        "service_routing": updated.get("service_routing") or {},
+        "nodes": {
+            str(n.get("hostname")): (n.get("providers") or {}).get("runner")
+            for n in updated.get("nodes") or []
+        },
+    }
+    if parsed.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(f"[OK] Reconciled cluster topology in {dest}")
+        print(f"  routing_strategy : {summary['routing_strategy']}")
+        for host, r_spec in summary["nodes"].items():
+            print(f"  {host:<16} : runner={r_spec}")
+    return 0
+
 def dispatchScript(
     agent_root: Path, subcommand: str, forwarded: Sequence[str]
 ) -> int:
@@ -336,6 +441,8 @@ def runCli(argv: Optional[Sequence[str]] = None) -> int:
         return runDoctor(agent_root, forwarded)
     if subcommand == "secrets":
         return runSecrets(agent_root, forwarded)
+    if subcommand == "topology":
+        return runTopology(agent_root, forwarded)
     if subcommand in SUBCOMMAND_SCRIPTS:
         return dispatchScript(agent_root, subcommand, forwarded)
     sys.stderr.write(

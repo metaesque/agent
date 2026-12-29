@@ -541,6 +541,12 @@ tmp/workspace.txt: $(WORKSPACE_FILES_LIST) | $(PYTHON_BIN)
 	$(PYTHON_BIN) ./bin/newcode.py -s "$(WORKSPACE_FILES_LIST)" > tmp/workspace.txt
 	@echo "Workspace manifest generated at: tmp/workspace.txt"
 
+docfiles: tmp/docs.txt
+tmp/docs.txt: FORCE
+	@mkdir -p tmp
+	find docs -name '*.md' > tmp/DOCS.files
+	$(PYTHON_BIN) ./bin/newcode.py -s ./tmp/DOCS.files -o tmp/docs.txt -l 3000
+
 wksplist: $(WORKSPACE_FILES_LIST) ## Enumerate OpenClaw workspace files into state/agent/WORKSPACE.files
 $(WORKSPACE_FILES_LIST): FORCE
 	@mkdir -p "$(AGENT_STATE_DIR)"

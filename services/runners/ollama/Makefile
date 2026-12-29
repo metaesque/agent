@@ -35,9 +35,16 @@ up:: $(OLLAMA_BIN)
 		$(MAKE) --no-print-directory down; \
 		echo "Starting Ollama natively on $$BIND_IP:$$PORT_VAL..."; \
 		HOST_BIND="$$BIND_IP:$$PORT_VAL"; \
+		KEEP_VAL="$${OLLAMA_KEEP_ALIVE:--1}"; \
 		MODELS_DIR="$${EXTERNAL_DRIVE_PATH:-$(FRAMEWORK_ROOT)/external/metaclaw}/ollama-models"; \
 		mkdir -p "$$MODELS_DIR"; \
-		OLLAMA_HOST="$$HOST_BIND" OLLAMA_KEEP_ALIVE="$${OLLAMA_KEEP_ALIVE:-60m}" OLLAMA_VULKAN="$$OLLAMA_VULKAN" OLLAMA_IGPU_ENABLE="$$OLLAMA_IGPU_ENABLE" ROCR_VISIBLE_DEVICES="$$ROCR_VISIBLE_DEVICES" OLLAMA_MODELS="$$MODELS_DIR" nohup "$(OLLAMA_BIN)" serve > "$(LOG_FILE)" 2>&1 < /dev/null & \
+		CUR_USER="$${USER:-$$(id -un)}"; \
+		if [ "$$(uname -s)" = "Linux" ] && [ -e /dev/dri/renderD128 ] && [ ! -r /dev/dri/renderD128 ] && command -v sg >/dev/null 2>&1 && getent group render 2>/dev/null | grep -Eq "(^|[:,])$$CUR_USER(,|$$)"; then \
+			echo "Activating newly assigned 'render' group via sg for Ollama daemon..."; \
+			OLLAMA_HOST="$$HOST_BIND" OLLAMA_KEEP_ALIVE="$$KEEP_VAL" OLLAMA_VULKAN="$$OLLAMA_VULKAN" OLLAMA_IGPU_ENABLE="$$OLLAMA_IGPU_ENABLE" ROCR_VISIBLE_DEVICES="$$ROCR_VISIBLE_DEVICES" OLLAMA_MODELS="$$MODELS_DIR" nohup sg render -c "exec \"$(OLLAMA_BIN)\" serve" > "$(LOG_FILE)" 2>&1 < /dev/null & \
+		else \
+			OLLAMA_HOST="$$HOST_BIND" OLLAMA_KEEP_ALIVE="$$KEEP_VAL" OLLAMA_VULKAN="$$OLLAMA_VULKAN" OLLAMA_IGPU_ENABLE="$$OLLAMA_IGPU_ENABLE" ROCR_VISIBLE_DEVICES="$$ROCR_VISIBLE_DEVICES" OLLAMA_MODELS="$$MODELS_DIR" nohup "$(OLLAMA_BIN)" serve > "$(LOG_FILE)" 2>&1 < /dev/null & \
+		fi; \
 		echo $$! > "$(PID_FILE)"; \
 	fi
 	@$(MAKE) --no-print-directory pull-models
@@ -109,7 +116,7 @@ clobber-data:
 
 apply:: .env
 	@echo "[$(SERVICE_TITLE)] Reconciling state..."
-	@cd "$(SERVICE_SRC_DIR)" && chmod +x install.sh && ./install.sh
+	@cd "$(SERVICE_SRC_DIR)" && AGENT_STATE_DIR="$(AGENT_STATE_DIR)" SERVICE_ENV_FILE="$(SERVICE_ENV_FILE)" chmod +x install.sh && AGENT_STATE_DIR="$(AGENT_STATE_DIR)" SERVICE_ENV_FILE="$(SERVICE_ENV_FILE)" ./install.sh
 	@echo "[$(SERVICE_TITLE)] Bouncing daemon to apply new configuration..."
 	@$(MAKE) --no-print-directory down
 	@rm -f "$(SERVICE_STATE_DIR)/.updated" "$(SERVICE_SRC_DIR)/.updated"
@@ -117,7 +124,7 @@ apply:: .env
 
 $(OLLAMA_BIN):
 	@echo "Downloading Ollama binary via install.sh..."
-	@cd "$(SERVICE_SRC_DIR)" && mkdir -p ./bin && chmod +x install.sh && ./install.sh
+	@cd "$(SERVICE_SRC_DIR)" && mkdir -p ./bin && chmod +x install.sh && AGENT_STATE_DIR="$(AGENT_STATE_DIR)" SERVICE_ENV_FILE="$(SERVICE_ENV_FILE)" ./install.sh
 
 wait-healthy:: status
 	@echo "[$(SERVICE_TITLE)] Awaiting healthy state..."

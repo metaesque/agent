@@ -196,7 +196,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/magent.py
 - **Options:**
   - --agent-root - Optional explicit override for the Meta(Agent) project directory.
-  - subcommand - Target subcommand (doctor, secrets, status, pull, setup, orchestrate, env, todo).
+  - subcommand - Target subcommand (doctor, secrets, topology, status, pull, setup, orchestrate, env, todo).
   - args - Trailing arguments forwarded to the selected subcommand.
   - --json - Emit machine-readable JSON diagnostics.
   - -r, --recipient - Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).
@@ -205,6 +205,10 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - -i, --identity - Path to age private identity key (defaults to ~/.config/mxy/agent/age.key).
   - -a, --archive - Override source secrets.age path.
   - --no-overwrite - Preserve existing local mode 0600 scope files without overwriting.
+  - --runners - Comma-separated compute hostnames assigned to LLM runner service.
+  - --routing-strategy - Update OpenClaw gateway prompt routing strategy in profile.json.
+  - --granularity - Optional semantic routing granularity when using semantic_predictive.
+  - --profile - Optional explicit override path for cluster profile.json.
 - **Subcommands:**
   - **backup** - Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.
   - **restore** - Decrypt secrets.age back into mode 0600 SecretStore scopes.

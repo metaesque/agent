@@ -165,10 +165,26 @@ def parseToolPayload(
     return None
 
 
+def _splitUrls(raw_urls: str) -> List[str]:
+    """Parse and deduplicate a comma-separated list of endpoint base URLs."""
+    return list(
+        dict.fromkeys(u.strip() for u in str(raw_urls or "").split(",") if u.strip())
+    )
+
+
+def _sanitizeParamsForProvider(
+    params: Dict[str, Any], model_id: str
+) -> None:
+    """Strip Ollama-only num_ctx and Llama stop tokens on openai/ vLLM tiers."""
+    if model_id.startswith("openai/"):
+        params.pop("num_ctx", None)
+        if params.get("stop") == ["assistant\n", "<|eot|>"]:
+            params.pop("stop", None)
+
 def expandComputeDeployments(
     cfg: Mapping[str, Any], environ: Mapping[str, str]
 ) -> Dict[str, Any]:
-    """Expand multi-node compute runners and rewrite local mesh Ollama URLs."""
+    """Expand asymmetric tier runner URLs and sanitize provider-specific params."""
     cloned = copy.deepcopy(dict(cfg))
     mesh_ip = str(environ.get("MESH_BIND_IP") or "").strip()
     local_mesh_url = (
@@ -177,31 +193,67 @@ def expandComputeDeployments(
         else ""
     )
 
-    raw_urls = str(environ.get("COMPUTE_RUNNER_URLS") or "").strip()
-    urls = list(dict.fromkeys(u.strip() for u in raw_urls.split(",") if u.strip()))
+    shared_urls = _splitUrls(environ.get("COMPUTE_RUNNER_URLS", ""))
+    med_explicit = _splitUrls(environ.get("MEDIUM_RUNNER_URLS", ""))
+    comp_explicit = _splitUrls(environ.get("COMPLEX_RUNNER_URLS", ""))
     med_id = str(environ.get("MEDIUM_MODEL_ID") or "")
     comp_id = str(environ.get("COMPLEX_MODEL_ID") or "")
-    expand_bases: Set[str] = set()
-    if len(urls) > 1:
-        if not med_id or med_id.startswith(("ollama_chat/", "ollama/")):
-            expand_bases.add("os.environ/MEDIUM_MODEL_API_BASE")
-        if not comp_id or comp_id.startswith(("ollama_chat/", "ollama/")):
-            expand_bases.add("os.environ/COMPLEX_MODEL_API_BASE")
+
+    local_prefixes = ("ollama_chat/", "ollama/", "openai/")
+    med_urls = (
+        med_explicit
+        if len(med_explicit) > 1
+        else (
+            shared_urls
+            if not med_explicit
+            and len(shared_urls) > 1
+            and (not med_id or med_id.startswith(("ollama_chat/", "ollama/")))
+            else []
+        )
+    )
+    comp_urls = (
+        comp_explicit
+        if len(comp_explicit) > 1
+        else (
+            shared_urls
+            if not comp_explicit
+            and len(shared_urls) > 1
+            and (not comp_id or comp_id.startswith(("ollama_chat/", "ollama/")))
+            else []
+        )
+    )
+
+    tier_specs: Dict[str, Tuple[str, List[str]]] = {}
+    if not med_id or med_id.startswith(local_prefixes):
+        tier_specs["os.environ/MEDIUM_MODEL_API_BASE"] = (med_id, med_urls)
+    if not comp_id or comp_id.startswith(local_prefixes):
+        tier_specs["os.environ/COMPLEX_MODEL_API_BASE"] = (comp_id, comp_urls)
 
     expanded_models: List[Dict[str, Any]] = []
     for entry in cloned.get("model_list") or []:
         params = entry.get("litellm_params") or {}
         api_base = str(params.get("api_base") or "")
-        if api_base in expand_bases:
+        spec = tier_specs.get(api_base)
+        if spec is not None and len(spec[1]) > 1:
+            t_model_id, urls = spec
             for url in urls:
                 item = copy.deepcopy(entry)
                 item["litellm_params"]["api_base"] = url
+                _sanitizeParamsForProvider(item["litellm_params"], t_model_id)
                 item.setdefault("model_info", {})[
                     "supports_function_calling"
                 ] = True
                 expanded_models.append(item)
         else:
             item = copy.deepcopy(entry)
+            if spec is not None:
+                t_model_id, _ = spec
+                if t_model_id.startswith("openai/"):
+                    if api_base == "os.environ/MEDIUM_MODEL_API_BASE" and len(med_explicit) == 1:
+                        item["litellm_params"]["api_base"] = med_explicit[0]
+                    elif api_base == "os.environ/COMPLEX_MODEL_API_BASE" and len(comp_explicit) == 1:
+                        item["litellm_params"]["api_base"] = comp_explicit[0]
+                _sanitizeParamsForProvider(item["litellm_params"], t_model_id)
             if (
                 local_mesh_url
                 and api_base == "http://host.docker.internal:11434"
@@ -244,7 +296,7 @@ def prepareRuntimeArgs(
 
 
 def registerOllamaModels(environ: Mapping[str, str]) -> None:
-    """Register active ollama_chat tags as supporting native function calling."""
+    """Register active ollama_chat and local openai/ vLLM tags for tool calls."""
     if not _HAS_LITELLM or litellm is None:
         return
     candidates = {
@@ -258,6 +310,12 @@ def registerOllamaModels(environ: Mapping[str, str]) -> None:
         if model_id.startswith("ollama_chat/"):
             registry[model_id] = {
                 "litellm_provider": "ollama_chat",
+                "mode": "chat",
+                "supports_function_calling": True,
+            }
+        elif model_id.startswith("openai/"):
+            registry[model_id] = {
+                "litellm_provider": "openai",
                 "mode": "chat",
                 "supports_function_calling": True,
             }

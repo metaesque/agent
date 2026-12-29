@@ -28,19 +28,10 @@ class TestNodeOrchestrator(unittest.TestCase):
         agent_root = base / "workspace" / "src" / "projects" / "agent"
         svcs = {
             "networks": ("network", "tailscale", "TAILSCALE_AUTHKEY=change_me_to_K[]\n"),
-            "proxies": (
-                "proxy",
-                "litellm",
-                "SIMPLE_MODEL_ID=change_me_to_M[a]\n"
-                "MEDIUM_MODEL_API_BASE=change_me_to_B[]\n"
-                "COMPLEX_MODEL_API_BASE=change_me_to_C[]\n"
-                "COMPUTE_RUNNER_URLS=change_me_to_U[]\n",
-            ),
-            "runners": (
-                "runner",
-                "ollama",
-                "OLLAMA_HOST=change_me_to_H[127.0.0.1]\nOLLAMA_TARGET_MODELS=change_me_to_T[]\n",
-            ),
+            "proxies": ( "proxy", "litellm", "SIMPLE_MODEL_ID=change_me_to_M[a]\n"
+            "MEDIUM_MODEL_API_BASE=change_me_to_B[]\n" "COMPLEX_MODEL_API_BASE=change_me_to_C[]\n"
+            "COMPUTE_RUNNER_URLS=change_me_to_U[]\n", ), "runners": ( "runner", "ollama",
+            "OLLAMA_HOST=change_me_to_H[127.0.0.1]\nOLLAMA_TARGET_MODELS=change_me_to_T[]\n", )
         }
         for uids, (uid, prov, tpl) in svcs.items():
             s_dir = agent_root / "services" / uids
@@ -52,9 +43,8 @@ class TestNodeOrchestrator(unittest.TestCase):
             (p_dir / ".env.template").write_text(tpl, encoding="utf-8")
 
         store = core.SecretStore(
-            agent_root=agent_root,
-            secrets_dir=base / "home" / ".config" / "mxy" / "agent",
-            environ={},
+            agent_root=agent_root, secrets_dir=base / "home" / ".config" / "mxy" / "agent",
+            environ={}
         )
         return agent_root, store
 
@@ -69,16 +59,12 @@ class TestNodeOrchestrator(unittest.TestCase):
     def test_isAmdApuLinux_apu(self) -> None:
         """Enable Vulkan iGPU overrides on Linux AMD Ryzen APU hosts."""
         self.assertTrue(
-            core.NodeOrchestrator.isAmdApuLinux(
-                {"os": "Linux", "gpu_detected": "No Discrete GPU"},
-                cpuinfo_text="vendor_id : AuthenticAMD\nmodel name : AMD Ryzen 7",
-            )
+            core.NodeOrchestrator.isAmdApuLinux( {"os": "Linux", "gpu_detected": "No Discrete GPU"},
+            cpuinfo_text="vendor_id : AuthenticAMD\nmodel name : AMD Ryzen 7", )
         )
         self.assertFalse(
-            core.NodeOrchestrator.isAmdApuLinux(
-                {"os": "Darwin", "gpu_detected": "Apple M4"},
-                cpuinfo_text="",
-            )
+            core.NodeOrchestrator.isAmdApuLinux( {"os": "Darwin", "gpu_detected": "Apple M4"},
+            cpuinfo_text="", )
         )
 
     def test_isAmdApuLinux_nvidia(self) -> None:
@@ -481,6 +467,233 @@ class TestNodeOrchestrator(unittest.TestCase):
         self.assertEqual(len(vecs), 95)
         self.assertEqual(vecs[0], [0.0])
         self.assertEqual(vecs[94], [4.0])
+
+    def test_flow_openclawPatch(self) -> None:
+        """Verify OpenClaw tool allowlist pruning, aliases, and semantic plugin."""
+        import importlib.util
+        import yaml
+
+        patch_path = (
+            PROJECT_ROOT / "services" / "gateways" / "openclaw" / "patch_routing.py"
+        )
+        spec = importlib.util.spec_from_file_location("_openclaw_patch", patch_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        stub_cfg, stub_pruned = mod.resolveAgentTools(
+            [{"name": "modify_calendar"}]
+        )
+        self.assertEqual(stub_cfg, {"profile": "minimal"})
+        self.assertEqual(stub_pruned, ["modify_calendar"])
+
+        dev_cfg, dev_pruned = mod.resolveAgentTools(
+            [
+                {"name": "run_test_suite"},
+                {"name": "read_workspace_file"},
+                {"name": "write_workspace_file"},
+                {"name": "web_search"},
+            ]
+        )
+        self.assertEqual(dev_cfg["profile"], "full")
+        self.assertEqual(
+            dev_cfg["allow"], ["exec", "read", "write", "edit", "web_search"]
+        )
+        self.assertEqual(dev_pruned, [])
+
+        lead_cfg, _ = mod.resolveAgentTools(
+            [{"name": "sessions_send"}, {"name": "sessions_list"}]
+        )
+        self.assertEqual(lead_cfg.get("deny"), ["sessions_spawn"])
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            ws = base / "workspace"
+            (ws / "agents" / "self").mkdir(parents=True)
+            (ws / "agents" / "self" / "integrator.yaml").write_text(
+                yaml.safe_dump(
+                    {
+                        "name": "integrator",
+                        "model": "simple-model",
+                        "tools": [{"name": "modify_calendar"}],
+                        "routing": {
+                            "is_lead": False,
+                            "skill_signature": "Schedule blocks",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            plugin_dir = mod.provisionWorkspacePlugin(ws, "semantic_predictive")
+            self.assertTrue((plugin_dir / "index.ts").is_file())
+            self.assertTrue((plugin_dir / "lexical_predictive.js").is_file())
+
+            data: dict = {}
+            mod.applyBaselineGatewayConfig(data, {"ACTIVE_PROXY_KEY": "sk-test"})
+            self.assertTrue(data["tools"]["web"]["fetch"]["enabled"] is True)
+            count = mod.discoverAgentsAndUtterances(
+                data, ws, plugin_dir, base / "litellm_state", "flat"
+            )
+            self.assertEqual(count, 1)
+            entries = {e["id"]: e for e in data["agents"]["list"] if "tools" in e}
+            self.assertEqual(
+                entries["self_integrator"]["tools"], {"profile": "minimal"}
+            )
+
+    def test_flow_ollamaResidency(self) -> None:
+        """Verify Vulkan installer prerequisites, cold specialty plan, and ComfyUI LRU."""
+        import importlib.util
+
+        ollama_dir = PROJECT_ROOT / "services" / "runners" / "ollama"
+        install_txt = (ollama_dir / "install.sh").read_text(encoding="utf-8")
+        self.assertTrue("ensure_linux_vulkan_prereqs" in install_txt)
+        self.assertTrue("mesa-vulkan-drivers" in install_txt)
+        self.assertTrue(
+            install_txt.index("ensure_linux_vulkan_prereqs\n")
+            < install_txt.index("is already installed")
+        )
+
+        comfy_txt = (
+            PROJECT_ROOT
+            / "services"
+            / "diffusion-runners"
+            / "comfyui"
+            / "docker-compose.yml"
+        ).read_text(encoding="utf-8")
+        self.assertTrue("--normalvram --cache-lru 3" in comfy_txt)
+
+        spec = importlib.util.spec_from_file_location(
+            "_ollama_pull", ollama_dir / "pull_models.py"
+        )
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(mod.normalizeKeepAlive("-1"), -1)
+        pull_list, hot = mod.resolveModelPlan(
+            {
+                "OLLAMA_PRIMARY_MODEL": "",
+                "OLLAMA_TARGET_MODELS": "",
+                "OLLAMA_SPECIALTY_MODELS": "ingu627/llama4-scout-q4:109b qwen3:32b",
+            },
+            has_gateway=False,
+            environ={},
+        )
+        self.assertEqual(
+            pull_list, ["ingu627/llama4-scout-q4:109b", "qwen3:32b"]
+        )
+        self.assertIsNone(hot)
+
+    def test_flow_asymmetricDualSpark(self) -> None:
+        """Route medium/complex to Dual-Spark vLLM and cold scout-model to compute."""
+        import importlib.util
+        import yaml
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, _ = self._buildFixture(base)
+            vllm_dir = agent_root / "services" / "runners" / "vllm"
+            vllm_dir.mkdir(parents=True, exist_ok=True)
+            (vllm_dir / ".env.template").write_text(
+                "VLLM_API_HOST=change_me_to_H[127.0.0.1]\n"
+                "VLLM_MODEL_ID=change_me_to_M[x]\nVLLM_MAX_NUM_SEQS=8\n"
+                "VLLM_NNODES=1\nVLLM_NODE_RANK=0\nVLLM_TP_SIZE=1\n"
+                "VLLM_MASTER_ADDR=127.0.0.1\nVLLM_HOST_IP=127.0.0.1\n" "VLLM_HEADLESS_FLAG=\n",
+                encoding="utf-8"
+            )
+            profile = {
+                "nodes": [
+                    {
+                        "hostname": "control",
+                        "tier": 2,
+                        "planes": ["control"],
+                        "hardware": {"os": "Linux", "ip_address": "100.123.133.121"},
+                        "providers": {"proxy": {"uid": "litellm", "metal": False}},
+                    },
+                    {
+                        "hostname": "compute",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {"os": "Linux", "ip_address": "100.116.216.4"},
+                        "providers": {"runner": {"uid": "ollama", "metal": True}},
+                    },
+                    {
+                        "hostname": "spark1",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {
+                            "os": "Linux", "ip_address": "100.101.218.106", "dac_ip": "10.99.0.1"
+                        },
+                        "providers": {"runner": {"uid": "vllm", "metal": False}},
+                    },
+                    {
+                        "hostname": "spark2",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {
+                            "os": "Linux", "ip_address": "100.113.252.0", "dac_ip": "10.99.0.2"
+                        },
+                        "providers": {"runner": {"uid": "vllm", "metal": False}},
+                    },
+                ]
+            }
+            prof_path = base / "state" / "agent" / "profile.json"
+            prof_path.parent.mkdir(parents=True, exist_ok=True)
+            prof_path.write_text(json.dumps(profile), encoding="utf-8")
+
+            for host in ("control", "compute", "spark1", "spark2"):
+                h_store = core.SecretStore(
+                    agent_root=agent_root, secrets_dir=base / f"s_{host}", environ={}
+                )
+                orch = core.NodeOrchestrator(
+                    agent_root=agent_root, secret_store=h_store, hostname=host, environ={},
+                    cpuinfo_path=agent_root / "no_cpuinfo"
+                )
+                self.assertTrue(orch.reconcile()["ok"])
+                (agent_root / "services" / "runner").unlink(missing_ok=True)
+                (agent_root / "services" / "proxy").unlink(missing_ok=True)
+
+            c_sec = core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_control", environ={}
+            ).loadScope(agent_root / "services" / "proxies" / "litellm")
+            vllm_id = "openai/unsloth/DeepSeek-V4-Flash-0731"
+            self.assertEqual(c_sec["MEDIUM_MODEL_ID"], vllm_id)
+            self.assertEqual(c_sec["COMPLEX_MODEL_ID"], vllm_id)
+            self.assertEqual(c_sec["MEDIUM_RUNNER_URLS"], "http://100.101.218.106:8000/v1")
+            self.assertEqual(c_sec["SCOUT_MODEL_API_BASE"], "http://100.116.216.4:11434")
+
+            comp_sec = core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
+            ).loadScope(agent_root / "services" / "runners" / "ollama")
+            self.assertEqual(comp_sec["OLLAMA_PRIMARY_MODEL"], "")
+            self.assertEqual(comp_sec["OLLAMA_TARGET_MODELS"], '""')
+            self.assertEqual(comp_sec["OLLAMA_SPECIALTY_MODELS"], "ingu627/llama4-scout-q4:109b")
+            self.assertEqual(comp_sec["OLLAMA_KEEP_ALIVE"], "15m")
+
+            s1_sec = core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
+            ).loadScope(vllm_dir)
+            s2_sec = core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_spark2", environ={}
+            ).loadScope(vllm_dir)
+            self.assertEqual(s1_sec["VLLM_MAX_NUM_SEQS"], "8")
+            self.assertEqual(s1_sec["VLLM_NODE_RANK"], "0")
+            self.assertEqual(s2_sec["VLLM_NODE_RANK"], "1")
+            self.assertEqual(s2_sec["VLLM_HEADLESS_FLAG"], "--headless")
+
+            litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
+            cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
+            spec = importlib.util.spec_from_file_location(
+                "_litellm_asym", litellm_dir / "advanced" / "patch_entrypoint.py"
+            )
+            assert spec is not None and spec.loader is not None
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            expanded = mod.expandComputeDeployments(cfg, c_sec)
+            by_name = {m["model_name"]: m for m in expanded["model_list"]}
+            self.assertIn("scout-model", by_name)
+            self.assertTrue("num_ctx" not in by_name["medium-model"]["litellm_params"])
+            self.assertTrue("stop" not in by_name["complex-model"]["litellm_params"])
 
 
 if __name__ == "__main__":

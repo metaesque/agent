@@ -1,142 +1,197 @@
-// lexical_predictive.js
-// MetaClaw Native Workspace Plugin: Lexical + 3-Tier Predictive (INSTRUMENTED)
+// MetaClaw Native Workspace Plugin: Lexical + 4-Tier Predictive Routing
 
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-function logToStdout(msg) {
+const TIER_MODELS = {
+    simple: 'simple-model',
+    medium: 'medium-model',
+    complex: 'complex-model',
+    frontier: 'frontier-model',
+};
+
+const ROOT_ENTRY_AGENTS = new Set([
+    'orchestrator_lead',
+    'generalist',
+    'main',
+    'openclaw',
+    'unknown',
+]);
+
+const JUDGE_SYSTEM_PROMPT = [
+    'You are an AI pipeline router. Analyze the complexity of the user prompt.',
+    'Output ONLY valid JSON: {"complexity": "simple" | "medium" | "complex" | "frontier"}',
+    '- "simple": Factual lookups, translation, formatting, greetings, or trivial checks.',
+    '- "medium": Summarization, standard business logic, drafting correspondence, or moderate parsing.',
+    '- "complex": System architecture, multi-file coding, formal math proofs, or multi-step pipelines.',
+    '- "frontier": Extreme context synthesis, novel DAG design, or hard adversarial reasoning.',
+].join('\n');
+
+/** Write a single diagnostic line to stdout. */
+export function logLine(msg) {
     process.stdout.write(`${msg}\n`);
 }
 
-function extractTextSafely(content) {
-    if (!content) return "";
-    if (typeof content === 'string') return content;
+/** Extract plain prompt text across string, block-array, or envelope inputs. */
+export function extractPromptText(content) {
+    if (!content) return '';
+    if (typeof content === 'string') return content.trim();
     if (Array.isArray(content)) {
         return content
-            .filter(item => item.type === 'text')
-            .map(item => item.text)
-            .join('\n');
+            .filter((item) => item && (item.type === 'text' || typeof item.text === 'string'))
+            .map((item) => item.text || '')
+            .join('\n')
+            .trim();
     }
-    return JSON.stringify(content);
+    if (typeof content === 'object') {
+        const direct = content.currentUserMessage ?? content.text ?? content.prompt ?? content.content;
+        if (direct !== undefined && direct !== content) {
+            return extractPromptText(direct);
+        }
+    }
+    return JSON.stringify(content).trim();
 }
 
-export default function register(api) {
-    api.on('before_model_resolve', async (event) => {
+/** Read routing_meta.json from metaDir without throwing when absent. */
+export function loadRoutingMeta(metaDir) {
+    const dirPath = metaDir || path.dirname(fileURLToPath(import.meta.url));
+    const metaPath = path.join(dirPath, 'routing_meta.json');
+    try {
+        return JSON.parse(fs.readFileSync(metaPath, 'utf8')) || {};
+    } catch (_err) {
+        return {};
+    }
+}
+
+/** Resolve active agent identifier across OpenClaw ctx and event envelopes. */
+export function resolveAgentId(event, ctx) {
+    const raw = (
+        ctx?.agentId
+        || event?.agentId
+        || event?.context?.agentId
+        || event?.session?.agentId
+        || 'unknown'
+    );
+    return String(raw).trim() || 'unknown';
+}
+
+/** Return true when agentId should undergo dynamic complexity escalation. */
+export function isEscalationTarget(agentId, routingMeta) {
+    if (ROOT_ENTRY_AGENTS.has(agentId)) return true;
+    const entry = routingMeta && routingMeta[agentId];
+    if (!entry) return false;
+    return entry.is_lead === true;
+}
+
+/** Parse simple/medium/complex/frontier verdict from raw or fenced Judge text. */
+export function parseJudgeComplexity(rawText, fallbackTier = 'medium') {
+    if (typeof rawText !== 'string' || !rawText.trim()) return fallbackTier;
+    let cleaned = rawText.trim();
+    if (cleaned.startsWith('```json')) cleaned = cleaned.slice(7);
+    else if (cleaned.startsWith('```')) cleaned = cleaned.slice(3);
+    if (cleaned.endsWith('```')) cleaned = cleaned.slice(0, -3);
+    cleaned = cleaned.trim();
+
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
         try {
-            logToStdout("==================================================");
-            logToStdout("[HOOK-DEBUG] 1. INVOCATION STARTED");
-
-            // --- TIER 1 SPECIALTY MODEL BYPASS ---
-            // Load routing metadata to determine if agent is a Team Lead
-            const __dirname = path.dirname(fileURLToPath(import.meta.url));
-            const metaPath = path.join(__dirname, 'routing_meta.json');
-            let routingMeta = {};
-            try {
-                routingMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-            } catch (e) {
-                logToStdout(`[HOOK-DEBUG] Warning: Could not read routing_meta.json`);
+            const parsed = JSON.parse(cleaned.slice(start, end + 1));
+            const cand = String(parsed?.complexity || '').trim().toLowerCase();
+            if (Object.prototype.hasOwnProperty.call(TIER_MODELS, cand)) {
+                return cand;
             }
+        } catch (_err) {
+            // Fall through to token match below.
+        }
+    }
+    const tokenMatch = cleaned.toLowerCase().match(/\b(simple|medium|complex|frontier)\b/);
+    return tokenMatch ? tokenMatch[1] : fallbackTier;
+}
 
-            // Extract agent ID safely based on OpenClaw's event schema
-            const agentId = event.agentId || (event.session && event.session.agentId) || 'unknown';
-            const isLead = routingMeta[agentId]?.is_lead;
+/** Resolve OpenClaw providerOverride/modelOverride via lexical rules and Judge. */
+export async function resolveModelOverride(event, ctx, options = {}) {
+    const env = options.env || process.env;
+    const fetchFn = options.fetchFn || globalThis.fetch;
+    const logFn = options.logFn || logLine;
+    const routingMeta = options.routingMeta || loadRoutingMeta(options.metaDir);
 
-            if (!isLead && agentId !== 'orchestrator_lead' && agentId !== 'generalist') {
-                logToStdout(`[HOOK-DEBUG] Agent '${agentId}' is a leaf node. Bypassing Predictive Judge to preserve specialty models.`);
-                logToStdout("==================================================\n");
-                return null;
-            }
+    const agentId = resolveAgentId(event, ctx);
+    if (!isEscalationTarget(agentId, routingMeta)) {
+        logFn(`[ROUTING] Leaf agent '${agentId}' preserves static YAML model.`);
+        return null;
+    }
 
-            const userPrompt = typeof event.prompt === 'string' ? event.prompt.trim() : JSON.stringify(event.prompt || "");
-            logToStdout(`[HOOK-DEBUG] 2. Extracted prompt: "${userPrompt}"`);
-            const promptLower = userPrompt.toLowerCase();
+    const userPrompt = extractPromptText(event?.prompt ?? event);
+    if (!userPrompt) return null;
+    const promptLower = userPrompt.toLowerCase();
 
-            // ==============================================================================
-            // STAGE 1: LEXICAL ROUTING (Fast-Path)
-            // ==============================================================================
-            logToStdout(`[HOOK-DEBUG] 3. Checking lexical rules...`);
-            if (/\bheartbeat\b/.test(promptLower) || promptLower.includes("heartbeat.md")) {
-                logToStdout("[HOOK-DEBUG] >>> LEXICAL MATCH FOUND: heartbeat <<<");
-                logToStdout("[HOOK-DEBUG] Returning { providerOverride: 'openai', modelOverride: 'simple-model' }");
-                logToStdout("==================================================\n");
-                return { providerOverride: "openai", modelOverride: "simple-model" };
-            }
+    if (/\bheartbeat\b/.test(promptLower) || promptLower.includes('heartbeat.md')) {
+        logFn('[ROUTING] Lexical fast-path matched heartbeat -> simple-model.');
+        return { providerOverride: 'openai', modelOverride: 'simple-model' };
+    }
 
-            logToStdout(`[HOOK-DEBUG] 4. No lexical match. Proceeding to Predictive Judge...`);
-            const rawJudgeModel = process.env.OPENCLAW_JUDGE_MODEL || "judge-model";
-            // Normalize raw ollama/... strings to the LiteLLM registered 'judge-model' endpoint
-            const judgeModel = rawJudgeModel.startsWith("ollama/") ? "judge-model" : rawJudgeModel;
-            const proxyUrl = process.env.OPENAI_BASE_URL || "http://active-proxy:4000/v1";
-            const masterKey = process.env.ACTIVE_PROXY_KEY || "";
+    const rawJudge = String(env.OPENCLAW_JUDGE_MODEL || 'judge-model').trim();
+    const judgeModel = (
+        rawJudge.startsWith('ollama/') || rawJudge.startsWith('ollama_chat/')
+            ? 'judge-model'
+            : rawJudge
+    );
+    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
+    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
+    if (!judgeModel || !masterKey || typeof fetchFn !== 'function') {
+        logFn('[ROUTING] Missing judge credentials or fetch; keeping base model.');
+        return null;
+    }
 
-            if (!judgeModel || !masterKey) {
-                logToStdout("[HOOK-DEBUG] Infrastructure missing Judge Model or Master Key. Bypassing.");
-                return null;
-            }
+    const timeoutMs = Number(env.OPENCLAW_JUDGE_TIMEOUT_MS || 15000) || 15000;
+    const fallbackModel = String(env.OPENCLAW_JUDGE_FALLBACK_MODEL || 'medium-model').trim();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-            const judgeSystemPrompt = `You are an AI pipeline router. Analyze the complexity of the user prompt.\nOutput ONLY valid JSON in the following format: {"complexity": "simple" | "medium" | "complex" | "frontier"}\n\nGuidelines:\n- "simple": Factual queries, basic translation, formatting, or trivial tool usage.\n- "medium": Summarization, standard business logic, drafting emails, moderate data parsing.\n- "complex": System architecture, advanced coding, mathematical proofs, multi-step data pipelines.\n- "frontier": Extreme context, zero-shot DAG generation, or advanced abstract reasoning.`;
-
-            const reqBody = {
+    try {
+        const response = await fetchFn(`${proxyUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${masterKey}`,
+            },
+            body: JSON.stringify({
                 model: judgeModel,
                 messages: [
-                    { role: "system", content: judgeSystemPrompt },
-                    { role: "user", content: `Prompt:\n${userPrompt}\n\nAssess complexity.` }
+                    { role: 'system', content: JUDGE_SYSTEM_PROMPT },
+                    { role: 'user', content: `Prompt:\n${userPrompt}\n\nAssess complexity.` },
                 ],
                 temperature: 0.0,
-                response_format: { type: "json_object" }
-            };
+                response_format: { type: 'json_object' },
+            }),
+            signal: controller.signal,
+        });
+        if (!response.ok) {
+            throw new Error(`Judge HTTP ${response.status}`);
+        }
+        const payload = await response.json();
+        const rawVerdict = payload?.choices?.[0]?.message?.content || '';
+        const complexity = parseJudgeComplexity(rawVerdict, 'medium');
+        const chosenModel = TIER_MODELS[complexity] || 'medium-model';
+        logFn(`[ROUTING] Judge classified '${agentId}' turn as ${complexity} -> ${chosenModel}.`);
+        return { providerOverride: 'openai', modelOverride: chosenModel };
+    } catch (err) {
+        logFn(`[ROUTING] Judge error (${err.message}); falling back to ${fallbackModel}.`);
+        return { providerOverride: 'openai', modelOverride: fallbackModel };
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
-            logToStdout(`[HOOK-DEBUG] Invoking Predictive Judge (${judgeModel}) via${proxyUrl}...`);
-
-            try {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 8000);
-
-                const response = await fetch(`${proxyUrl}/chat/completions`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${masterKey}`
-                    },
-                    body: JSON.stringify(reqBody),
-                    signal: controller.signal
-                });
-
-                clearTimeout(timeoutId);
-
-                if (!response.ok) {
-                    throw new Error(`HTTP status: ${response.status}`);
-                }
-
-                const data = await response.json();
-                const judgeOutput = data.choices[0].message.content;
-                logToStdout(`[HOOK-DEBUG] Judge Raw Output: ${judgeOutput}`);
-
-                const parsedOutput = JSON.parse(judgeOutput);
-                const complexity = parsedOutput.complexity || "medium";
-
-                const tierMapping = {
-                    "simple": "simple-model",
-                    "medium": "medium-model",
-                    "complex": "complex-model",
-                    "frontier": "frontier-model"
-                };
-
-                const chosenModel = tierMapping[complexity] || "medium-model";
-                logToStdout(`[HOOK-DEBUG] Predictive Routing returning: openai / ${chosenModel}`);
-                logToStdout("==================================================\n");
-                return { providerOverride: "openai", modelOverride: chosenModel };
-
-            } catch (err) {
-                logToStdout(`[HOOK-DEBUG] WARNING: Judge failed or timed out. Error: ${err.message}. Defaulting to complex-model.`);
-                logToStdout("==================================================\n");
-                return { providerOverride: "openai", modelOverride: "complex-model" };
-            }
-        } catch (globalErr) {
-            logToStdout(`\n[HOOK-DEBUG] !!! FATAL UNHANDLED ERROR IN HOOK !!!`);
-            logToStdout(globalErr.stack || globalErr.message);
-            logToStdout("==================================================\n");
+/** Register lexical + predictive before_model_resolve hook on OpenClaw API. */
+export default function register(api, options = {}) {
+    api.on('before_model_resolve', async (event, ctx) => {
+        try {
+            return await resolveModelOverride(event, ctx, options);
+        } catch (err) {
+            logLine(`[ROUTING] Unhandled before_model_resolve error: ${err.message}`);
             return null;
         }
     });

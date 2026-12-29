@@ -6,7 +6,7 @@ services:
     ports:
       - "${MESH_BIND_IP:-127.0.0.1}:${COMFYUI_PORT:-8188}:8188"
     environment:
-      - CLI_ARGS=--listen 0.0.0.0
+      - CLI_ARGS=${COMFYUI_CLI_ARGS:---listen 0.0.0.0 --normalvram --cache-lru 3}
       - WEB_ENABLE_AUTH=false
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/comfyui-models:${COMFYUI_WORKDIR}/models

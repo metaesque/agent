@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-CWD Ollama model puller and VRAM pre-warmer reading state/agent env."""
+"""Zero-CWD Ollama model puller and hot-primary VRAM pre-warmer."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sys
 import time
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 import urllib.request
 
 _SERVICE_DIR = Path(__file__).resolve().parent
@@ -103,6 +103,71 @@ def resolveProbeEndpoint(cfg: Mapping[str, str]) -> tuple[str, str]:
     return bind_ip, port
 
 
+def cleanModelTokens(raw_text: str) -> List[str]:
+    """Normalize space- or comma-separated Ollama tags while dropping virtual IDs."""
+    tokens: List[str] = []
+    for tok in re.split(r"[\s,]+", str(raw_text or "")):
+        cleaned = re.sub(r"^ollama(_chat)?/", "", tok.strip("\"'[] "))
+        if (
+            cleaned
+            and not cleaned.endswith("-model")
+            and not cleaned.startswith(("gemini/", "openai/", "change_me_to_"))
+        ):
+            tokens.append(cleaned)
+    return list(dict.fromkeys(tokens))
+
+
+def normalizeKeepAlive(raw_keep_alive: str) -> Any:
+    """Convert -1 string to integer -1 so Ollama pins models indefinitely."""
+    text = str(raw_keep_alive or "-1").strip().strip("\"'")
+    if not text or text == "-1":
+        return -1
+    return int(text) if text.lstrip("-").isdigit() else text
+
+
+def resolveModelPlan(
+    cfg: Mapping[str, str],
+    has_gateway: bool = False,
+    environ: Optional[Mapping[str, str]] = None,
+) -> tuple[List[str], Optional[str]]:
+    """Return deduplicated pull list and single primary hot pre-warm model."""
+    env = environ if environ is not None else os.environ
+    primary = cleanModelTokens(
+        str(env.get("OLLAMA_PRIMARY_MODEL") or cfg.get("OLLAMA_PRIMARY_MODEL") or "")
+    )
+    targets = cleanModelTokens(
+        str(env.get("OLLAMA_TARGET_MODELS") or cfg.get("OLLAMA_TARGET_MODELS") or "")
+    )
+    specialty = cleanModelTokens(
+        str(
+            env.get("OLLAMA_SPECIALTY_MODELS")
+            or cfg.get("OLLAMA_SPECIALTY_MODELS")
+            or ""
+        )
+    )
+    judge = (
+        cleanModelTokens(
+            str(
+                env.get("OPENCLAW_JUDGE_MODEL")
+                or cfg.get("OPENCLAW_JUDGE_MODEL")
+                or ""
+            )
+        )
+        if has_gateway
+        else []
+    )
+    pull_list = list(dict.fromkeys([*primary, *targets, *judge, *specialty]))
+    if primary:
+        hot_model: Optional[str] = primary[0]
+    elif "gemma4:e4b" in pull_list:
+        hot_model = "gemma4:e4b"
+    elif targets:
+        hot_model = targets[0]
+    else:
+        hot_model = None
+    return pull_list, hot_model
+
+
 def pullOneModel(host: str, port: str, model_name: str) -> None:
     """Stream /api/pull progress for model_name with real-time throughput."""
     t0 = time.time()
@@ -161,18 +226,22 @@ def pullOneModel(host: str, port: str, model_name: str) -> None:
 def prewarmModel(
     host: str, port: str, model_name: str, keep_alive: str
 ) -> None:
-    """Pre-load model_name into memory with configured keep_alive duration."""
+    """Pre-load primary hot model_name into memory without touching cold models."""
     t0 = time.time()
-    print(f"  -> Pre-warming {model_name} into memory...", flush=True)
+    ka_val = normalizeKeepAlive(keep_alive)
+    print(
+        f"  -> Pre-warming primary hot model {model_name} (keep_alive={ka_val})...",
+        flush=True,
+    )
     url = f"http://{host}:{port}/api/generate"
     payload = json.dumps(
-        {"model": model_name, "prompt": "", "keep_alive": keep_alive}
+        {"model": model_name, "prompt": "", "keep_alive": ka_val}
     ).encode("utf-8")
     req = urllib.request.Request(
         url, data=payload, headers={"Content-Type": "application/json"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=300) as resp:
             resp.read()
         print(
             f"     Done: {model_name} pre-warmed in {time.time() - t0:.1f}s.",
@@ -183,7 +252,7 @@ def prewarmModel(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Pull and pre-warm local Ollama models assigned to this node."""
+    """Pull all assigned models and pre-warm only the primary hot model."""
     args = buildParser().parse_args(argv)
     agent_root = (
         Path(args.framework_root).expanduser().resolve()
@@ -195,36 +264,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     keep_alive = str(
         os.environ.get("OLLAMA_KEEP_ALIVE")
         or cfg.get("OLLAMA_KEEP_ALIVE")
-        or "60m"
-    )
-    target_models = str(
-        os.environ.get("OLLAMA_TARGET_MODELS")
-        or cfg.get("OLLAMA_TARGET_MODELS")
-        or ""
+        or "-1"
     )
     has_gateway = (agent_root / "services" / "gateway").is_symlink()
-    judge_model = (
-        str(
-            os.environ.get("OPENCLAW_JUDGE_MODEL")
-            or cfg.get("OPENCLAW_JUDGE_MODEL")
-            or ""
-        )
-        if has_gateway
-        else ""
-    )
+    models, hot_model = resolveModelPlan(cfg, has_gateway=has_gateway)
 
-    tokens: List[str] = []
-    for tok in f"{target_models} {judge_model}".split():
-        cleaned = re.sub(r"^ollama(_chat)?/", "", tok.strip("\"'[] "))
-        if (
-            cleaned
-            and not cleaned.endswith("-model")
-            and not cleaned.startswith("gemini/")
-            and not cleaned.startswith("change_me_to_")
-        ):
-            tokens.append(cleaned)
-
-    models = list(dict.fromkeys(tokens))
     if not models:
         print("  -> No local Ollama models assigned to this node.", flush=True)
         return 0
@@ -232,8 +276,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for model_name in models:
         pullOneModel(host, port, model_name)
 
-    if "gemma4:e4b" in models:
-        prewarmModel(host, port, "gemma4:e4b", keep_alive)
+    if hot_model:
+        prewarmModel(host, port, hot_model, keep_alive)
     return 0
 
 

@@ -1,117 +1,184 @@
-// semantic_predictive.js
-// MetaClaw Native Workspace Plugin: Semantic + Predictive Routing
+// MetaClaw Native Workspace Plugin: Semantic Skill Matching + Predictive Routing
 
+import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-function logToStdout(msg) {
-    process.stdout.write(`${msg}\n`);
-}
+import {
+    extractPromptText,
+    isEscalationTarget,
+    loadRoutingMeta,
+    logLine,
+    resolveAgentId,
+    resolveModelOverride,
+} from './lexical_predictive.js';
 
-function dotProduct(vecA, vecB) {
-    let product = 0;
-    for (let i = 0; i < vecA.length; i++) {
-        product += vecA[i] * vecB[i];
+const memoryVectorCache = new Map();
+
+/** Compute cosine similarity in [-1, 1] across two equal-length numeric vectors. */
+export function cosineSimilarity(vecA, vecB) {
+    if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length === 0 || vecA.length !== vecB.length) {
+        return 0;
     }
-    return product;
-}
-
-function magnitude(vec) {
-    let sum = 0;
-    for (let i = 0; i < vec.length; i++) {
-        sum += vec[i] * vec[i];
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let idx = 0; idx < vecA.length; idx += 1) {
+        const a = Number(vecA[idx]) || 0;
+        const b = Number(vecB[idx]) || 0;
+        dot += a * b;
+        normA += a * a;
+        normB += b * b;
     }
-    return Math.sqrt(sum);
+    const denom = Math.sqrt(normA) * Math.sqrt(normB);
+    return denom > 0 ? dot / denom : 0;
 }
 
-function cosineSimilarity(vecA, vecB) {
-    return dotProduct(vecA, vecB) / (magnitude(vecA) * magnitude(vecB));
+/** Clear in-memory skill embedding cache for deterministic test isolation. */
+export function clearEmbeddingCache() {
+    memoryVectorCache.clear();
 }
 
-export default function register(api) {
-    api.on('before_agent_resolve', async (event) => {
+/** Request embedding vectors from LiteLLM proxy for an ordered array of texts. */
+async function requestEmbeddings(texts, proxyUrl, masterKey, embedModel, fetchFn) {
+    const response = await fetchFn(`${proxyUrl}/embeddings`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${masterKey}`,
+        },
+        body: JSON.stringify({ model: embedModel, input: texts }),
+    });
+    if (!response.ok) {
+        throw new Error(`Embedding HTTP ${response.status}`);
+    }
+    const payload = await response.json();
+    const rows = Array.isArray(payload?.data) ? [...payload.data] : [];
+    rows.sort((lhs, rhs) => (lhs.index ?? 0) - (rhs.index ?? 0));
+    return rows.map((row) => row.embedding);
+}
+
+/** Load or compute cached skill-signature vectors keyed by SHA-256 digest. */
+export async function getSkillEmbeddings(routingMeta, options = {}) {
+    const entries = Object.entries(routingMeta || {})
+        .filter(([, meta]) => typeof meta?.skill_signature === 'string' && meta.skill_signature.trim())
+        .sort(([idA], [idB]) => idA.localeCompare(idB));
+    if (entries.length === 0) return [];
+
+    const env = options.env || process.env;
+    const rawModel = String(env.OPENCLAW_ROUTER_EMBEDDING_MODEL || 'prompt-embedding-model').trim();
+    const embedModel = rawModel.replace(/^litellm\//, '');
+    const digest = crypto
+        .createHash('sha256')
+        .update(JSON.stringify({ embedModel, entries }))
+        .digest('hex');
+
+    if (memoryVectorCache.has(digest)) {
+        return memoryVectorCache.get(digest);
+    }
+
+    const cacheFile = options.cacheFile || path.join(os.tmpdir(), 'metaclaw_skill_vectors.json');
+    try {
+        const disk = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+        if (disk?.digest === digest && Array.isArray(disk.records)) {
+            memoryVectorCache.set(digest, disk.records);
+            return disk.records;
+        }
+    } catch (_err) {
+        // Compute fresh embeddings below.
+    }
+
+    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
+    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
+    const fetchFn = options.fetchFn || globalThis.fetch;
+    if (!masterKey || typeof fetchFn !== 'function') return [];
+
+    const vectors = await requestEmbeddings(
+        entries.map(([, meta]) => meta.skill_signature.trim()),
+        proxyUrl,
+        masterKey,
+        embedModel,
+        fetchFn,
+    );
+    const records = entries.map(([agentId, meta], idx) => ({
+        agentId,
+        isLead: Boolean(meta.is_lead),
+        vector: vectors[idx] || [],
+    }));
+    memoryVectorCache.set(digest, records);
+    try {
+        fs.writeFileSync(cacheFile, `${JSON.stringify({ digest, records })}\n`, 'utf8');
+    } catch (_err) {
+        // Non-fatal if tmpdir is read-only.
+    }
+    return records;
+}
+
+/** Match user prompt against cached agent skill vectors above threshold. */
+export async function matchSemanticAgent(event, ctx, options = {}) {
+    const env = options.env || process.env;
+    const logFn = options.logFn || logLine;
+    const routingMeta = options.routingMeta || loadRoutingMeta(options.metaDir);
+    const activeAgent = resolveAgentId(event, ctx);
+
+    if (!isEscalationTarget(activeAgent, routingMeta)) return null;
+    const userPrompt = extractPromptText(event?.currentUserMessage ?? event?.prompt ?? event);
+    if (!userPrompt || /\bheartbeat\b/.test(userPrompt.toLowerCase())) return null;
+
+    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
+    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
+    const fetchFn = options.fetchFn || globalThis.fetch;
+    if (!masterKey || typeof fetchFn !== 'function') return null;
+
+    const rawModel = String(env.OPENCLAW_ROUTER_EMBEDDING_MODEL || 'prompt-embedding-model').trim();
+    const embedModel = rawModel.replace(/^litellm\//, '');
+    const records = await getSkillEmbeddings(routingMeta, options);
+    if (records.length === 0) return null;
+
+    const [promptVec] = await requestEmbeddings([userPrompt], proxyUrl, masterKey, embedModel, fetchFn);
+    const threshold = Number(env.OPENCLAW_SEMANTIC_THRESHOLD || 0.70) || 0.70;
+
+    let bestId = '';
+    let bestScore = -1;
+    for (const rec of records) {
+        const score = cosineSimilarity(promptVec, rec.vector);
+        if (score > bestScore) {
+            bestScore = score;
+            bestId = rec.agentId;
+        }
+    }
+    if (!bestId || bestId === activeAgent || bestScore < threshold) {
+        return null;
+    }
+    logFn(`[ROUTING] Semantic match '${bestId}' (score=${bestScore.toFixed(3)}).`);
+    return {
+        matchedAgentId: bestId,
+        score: bestScore,
+        prependSystemContext: (
+            `[MetaClaw Semantic Router] Best specialist agent match for this request is '${bestId}' `
+            + `(cosine=${bestScore.toFixed(2)}). Delegate via sessions_send when domain execution is needed.`
+        ),
+    };
+}
+
+/** Register semantic before_prompt_build and predictive before_model_resolve hooks. */
+export default function register(api, options = {}) {
+    api.on('before_prompt_build', async (event, ctx) => {
         try {
-            logToStdout("==================================================");
-            logToStdout("[HOOK-DEBUG] 1. SEMANTIC AGENT ROUTING STARTED");
-
-            const userPrompt = typeof event.prompt === 'string' ? event.prompt.trim() : JSON.stringify(event.prompt || "");
-
-            // Fast lexical bypass for pure system pings
-            if (/\bheartbeat\b/.test(userPrompt.toLowerCase())) {
-                logToStdout("[HOOK-DEBUG] Bypassing semantic search for heartbeat.");
-                return null;
-            }
-
-            const __dirname = path.dirname(fileURLToPath(import.meta.url));
-            const metaPath = path.join(__dirname, 'routing_meta.json');
-            let routingMeta = {};
-            try {
-                routingMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-            } catch (e) {
-                logToStdout(`[HOOK-DEBUG] Warning: Could not read routing_meta.json. Bypassing semantic search.`);
-                return null;
-            }
-
-            const proxyUrl = process.env.OPENAI_BASE_URL || "http://active-proxy:4000/v1";
-            const masterKey = process.env.ACTIVE_PROXY_KEY || "";
-
-            if (!masterKey) {
-                logToStdout("[HOOK-DEBUG] ACTIVE_PROXY_KEY missing. Bypassing.");
-                return null;
-            }
-
-            // TODO: Load cached skill signature embeddings from disk to avoid re-embedding agents on every turn.
-            // For now, we will assume the embedding API is blazing fast and embed the prompt.
-            logToStdout(`[HOOK-DEBUG] Fetching embedding for prompt...`);
-
-            const embReqBody = {
-                model: "gemini/gemini-embedding-001",
-                input: [userPrompt]
-            };
-
-            const embResponse = await fetch(`${proxyUrl}/embeddings`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${masterKey}`
-                },
-                body: JSON.stringify(embReqBody)
-            });
-
-            if (!embResponse.ok) {
-                throw new Error(`Embedding HTTP status: ${embResponse.status}`);
-            }
-
-            const embData = await embResponse.json();
-            const promptVector = embData.data[0].embedding;
-
-            // TODO: Calculate Cosine Similarity against all agent vectors.
-            // If Max Score > 0.70 (THRESHOLD), return { agentOverride: "matched_agent_id" }
-            // Else, return null (allowing OpenClaw to fall back to the default generalist/orchestrator_lead).
-
-            logToStdout(`[HOOK-DEBUG] Semantic routing stub completed. Proceeding to default agent.`);
-            logToStdout("==================================================\n");
-            return null;
-
-        } catch (globalErr) {
-            logToStdout(`\n[HOOK-DEBUG] !!! FATAL UNHANDLED ERROR IN SEMANTIC HOOK !!!`);
-            logToStdout(globalErr.stack || globalErr.message);
-            logToStdout("==================================================\n");
+            const matched = await matchSemanticAgent(event, ctx, options);
+            return matched ? { prependSystemContext: matched.prependSystemContext } : null;
+        } catch (err) {
+            logLine(`[ROUTING] Semantic hook warning: ${err.message}`);
             return null;
         }
     });
 
-    api.on('before_model_resolve', async (event) => {
+    api.on('before_model_resolve', async (event, ctx) => {
         try {
-            logToStdout("==================================================");
-            logToStdout("[HOOK-DEBUG] 2. PREDICTIVE MODEL ROUTING STARTED");
-            // NOTE: Insert standard Lexical_Predictive Judge logic here.
-            // For this stub, we default to medium-model.
-            logToStdout("[HOOK-DEBUG] Defaulting to medium-model.");
-            logToStdout("==================================================\n");
-            return { providerOverride: "openai", modelOverride: "medium-model" };
+            return await resolveModelOverride(event, ctx, options);
         } catch (err) {
+            logLine(`[ROUTING] Predictive hook warning: ${err.message}`);
             return null;
         }
     });

@@ -165,3 +165,90 @@ options were not chosen.
   Deferred to a dedicated sandbox sprint so every Docker Engine API endpoint
   invoked by OpenClaw container sandboxing can be audited against live workload
   traces before restricting /var/run/docker.sock permissions.
+
+## ADR 9: Asymmetric Dual-Spark RoCEv2 vLLM Pool, Media APU Host, and RADV Vulkan
+
+- **Decision:** Assign containerized multi-node tensor-parallel vLLM over
+  point-to-point 200GbE ConnectX-7 RoCEv2 across Linux NVIDIA GB10 compute nodes
+  (binding the rank-0 OpenAI API strictly to Tailscale MESH_BIND_IP and running
+  rank-1+ workers with --headless) to serve both medium-model and complex-model
+  concurrently via PagedAttention; dedicate the 128 GB Strix Halo APU node to
+  hot ComfyUI (--normalvram --cache-lru 3), Stable Audio, and Kokoro TTS while
+  staging 109B Scout as an on-demand cold-swap specialty tier (scout-model with
+  15-minute idle eviction); and enforce Linux Vulkan prerequisites (libvulkan1,
+  mesa-vulkan-drivers, render/video groups, and sg render activation) in
+  ollama/install.sh and ollama/Makefile alongside OLLAMA_VULKAN=1,
+  OLLAMA_IGPU_ENABLE=1, and ROCR_VISIBLE_DEVICES=none.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Homogeneous Bare-Metal Ollama Pool Across Spark1 and Spark2:** Rejected
+  because Ollama wraps single-host llama.cpp without cross-node RoCEv2 RDMA
+  tensor parallelism (preventing two 128 GB nodes from pooling into one 256 GB
+  model space) and pre-allocates static per-slot KV buffers rather than batching
+  concurrent multi-agent sequences dynamically via PagedAttention.
+- **Keeping 109B Scout Permanently Hot Alongside Video Diffusion on Compute:**
+  Superseded because 65 GiB of Q4 weights plus 10-15 GiB of KV cache inside a
+  static 96 GiB BIOS UMA aperture leaves insufficient GPU memory for 28-48 GiB
+  3D video diffusion workflows, while Dual-Spark already keeps a 284B MoE coder
+  hot for concurrent text and coding requests.
+- **Disabling ROCm via HIP_VISIBLE_DEVICES=-1 on Linux AMD APUs:** Rejected
+  because HIP_VISIBLE_DEVICES=-1 blinds Ollama's hardware enumeration scanner
+  and forces 100% CPU fallback, whereas ROCR_VISIBLE_DEVICES=none paired with
+  Mesa RADV Vulkan drivers exposes the full unified memory frame buffer.
+
+## ADR 10: Registered-Tool Allowlist Intersection and Modular Prompt Routing
+
+- **Decision:** Translate workspace YAML tool aliases and intersect declared
+  tools in patch_routing.py against registered OpenClaw core and enabled-plugin
+  tools (using profile full with explicit allow lists when >=1 callable tool
+  remains, and downgrading zero-match personas to profile minimal), repair
+  ctx.agentId resolution and fenced-JSON parsing in lexical_predictive.js, wire
+  cached skill-vector matching onto before_prompt_build in
+  semantic_predictive.js, and expose non-interactive topology updates via magent
+  topology.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Unfiltered YAML Allowlists or Omitting Empty Allow Under Coding Profile:**
+  Rejected because OpenClaw 2026.6.8 aborts turns when an explicit tools.allow
+  list resolves to zero registered tools (such as personas declaring only
+  future domain stubs like modify_calendar), profile coding strips web_search
+  and web_fetch before applying allow, and omitting an empty allow key under
+  coding fails open by granting unrestricted shell and filesystem tools.
+- **Dynamic LLM-Synthesized Task DAGs on Every Multi-Agent Turn:** Superseded
+  for standard team workflows because teaching an orchestrator LLM to emit
+  ad-hoc dependency graph schemas on every request inflates multi-hop latency
+  and token spend while diluting domain reasoning; fixed role-handoff chains in
+  team prompts paired with bounded ReAct retry budgets and asynchronous
+  cron/heartbeat PM and auditor agents proved lower-latency and more reliable.
+- **Zero-Shot 60-Category LMArena Triplet Classification by One Root Agent:**
+  Superseded because packing 60+ fine-grained category definitions into one
+  zero-shot classifier induces severe prompt bloat, category confusion, and
+  cold-VRAM eviction stalls; hierarchical domain orchestrators
+  (orchestrator_chat, orchestrator_code, orchestrator_image, orchestrator_video)
+  and two-stage Semantic-Predictive hooks bound the classification space.
+
+## ADR 11: ClawDisk AutoFS Failover, exFAT-FUSE NFS Export, and Native OpenSSH
+
+- **Decision:** Manage cross-node filesystem sharing in ClawDisk via stateless
+  AutoFS replicated-server maps derived from profile.json IPs, force userspace
+  exfat-fuse mounts with UID 1000 ownership on cross-platform exFAT external
+  SSDs prior to NFSv4 export, invoke host OpenSSH ssh and scp binaries via
+  subprocess for cluster orchestration, and generate MANIFEST.files dynamically
+  inside state/agent/ from git ls-files alongside Mode B AST-verified patching.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Mutable current_host Symlinks and Local AutoFS Network Triggers:**
+  Superseded because static symlinks broke whenever portable SSDs moved across
+  USB hosts, and generating AutoFS network triggers for locally attached block
+  devices caused self-referential mount deadlocks.
+- **In-Kernel Linux exfat Driver for NFS Cluster Sharing:** Rejected because
+  the Linux kernel exfat filesystem omits NFS export_operations structures and
+  is rejected by nfs-kernel-server; userspace exfat-fuse exports cleanly without
+  forcing ext4 reformatting on macOS-compatible portable drives.
+- **Pure-Python SSH Libraries (paramiko/fabric) and Legacy newcode.py Blocks:**
+  Superseded because paramiko and fabric reject Tailscale SSH machine-identity
+  none authentication responses as errors, while full-file newcode.py rewrites
+  and tracked MANIFEST.files lists caused attention-drift risk and merge churn.

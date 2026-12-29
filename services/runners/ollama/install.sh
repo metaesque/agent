@@ -3,21 +3,62 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FRAMEWORK_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+DEFAULT_STATE_DIR="$(cd "$FRAMEWORK_ROOT/../../../.." 2>/dev/null && pwd)/state/agent"
 
 if [ -n "${AGENT_STATE_DIR:-}" ] && [ -f "$AGENT_STATE_DIR/.env" ]; then
     set -a && . "$AGENT_STATE_DIR/.env" && set +a
+elif [ -f "$DEFAULT_STATE_DIR/.env" ]; then
+    set -a && . "$DEFAULT_STATE_DIR/.env" && set +a
 elif [ -f "$FRAMEWORK_ROOT/.env" ]; then
     set -a && . "$FRAMEWORK_ROOT/.env" && set +a
 fi
 
 if [ -n "${SERVICE_ENV_FILE:-}" ] && [ -f "$SERVICE_ENV_FILE" ]; then
     set -a && . "$SERVICE_ENV_FILE" && set +a
+elif [ -n "${AGENT_STATE_DIR:-}" ] && [ -f "$AGENT_STATE_DIR/services/runners/ollama/.env" ]; then
+    set -a && . "$AGENT_STATE_DIR/services/runners/ollama/.env" && set +a
+elif [ -f "$DEFAULT_STATE_DIR/services/runners/ollama/.env" ]; then
+    set -a && . "$DEFAULT_STATE_DIR/services/runners/ollama/.env" && set +a
 elif [ -f "$SCRIPT_DIR/.env" ]; then
     set -a && . "$SCRIPT_DIR/.env" && set +a
 fi
 
 OS_NAME="$(uname -s)"
 ARCH="$(uname -m)"
+
+ensure_linux_vulkan_prereqs() {
+    if [ "$OS_NAME" != "Linux" ]; then
+        return 0
+    fi
+    case "${OLLAMA_VULKAN:-}" in
+        1|true|TRUE|yes|YES) ;;
+        *) return 0 ;;
+    esac
+
+    if command -v dpkg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        if ! dpkg -s libvulkan1 mesa-vulkan-drivers >/dev/null 2>&1; then
+            echo "Installing Linux Vulkan loader and Mesa RADV drivers (libvulkan1, mesa-vulkan-drivers)..."
+            sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libvulkan1 mesa-vulkan-drivers
+        fi
+    fi
+
+    CURRENT_USER="${USER:-$(id -un)}"
+    if [ -d "/dev/dri" ] && command -v getent >/dev/null 2>&1 && command -v usermod >/dev/null 2>&1; then
+        USER_GROUPS=" $(id -nG "$CURRENT_USER" 2>/dev/null || true) "
+        for grp in render video; do
+            if getent group "$grp" >/dev/null 2>&1; then
+                case "$USER_GROUPS" in
+                    *" $grp "*) ;;
+                    *)
+                        echo "Adding user '$CURRENT_USER' to GPU device group '$grp'..."
+                        sudo usermod -aG "$grp" "$CURRENT_USER"
+                        ;;
+                esac
+            fi
+        done
+    fi
+}
 
 case "$OS_NAME" in
     Linux)
@@ -43,6 +84,8 @@ case "$OS_NAME" in
         exit 1
         ;;
 esac
+
+ensure_linux_vulkan_prereqs
 
 mkdir -p "$SCRIPT_DIR/bin"
 cd "$SCRIPT_DIR/bin"

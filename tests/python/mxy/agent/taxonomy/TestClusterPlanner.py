@@ -1,5 +1,6 @@
 """Unit tests for mxy.agent.taxonomy.ClusterPlanner plane and matrix rules."""
 
+import importlib.util
 import json
 from pathlib import Path
 import sys
@@ -19,7 +20,7 @@ from mxy.agent import taxonomy  # ClusterPlanner, ServiceCatalog  # noqa: E402
 
 
 class TestClusterPlanner(unittest.TestCase):
-    """Verifies plane eviction, compute routing, matrix overrides, and lifelines."""
+    """Verifies plane eviction, compute routing, GB10 vLLM, and topology CLI."""
 
     @staticmethod
     def _scaffoldPlanner(base: Path) -> taxonomy.ClusterPlanner:
@@ -186,6 +187,166 @@ class TestClusterPlanner(unittest.TestCase):
             )
             providers = updated["nodes"][0]["providers"]
             self.assertIn("collector", providers)
+
+    def test_isSparkGb10(self) -> None:
+        """Detect Linux NVIDIA GB10 hosts while excluding AMD APUs and macOS."""
+        cls = taxonomy.ClusterPlanner
+        self.assertTrue(cls.isSparkGb10({"os": "Linux", "gpu_detected": "NVIDIA GB10"}))
+        self.assertFalse(
+            cls.isSparkGb10(
+                {"os": "Linux", "gpu_detected": "AMD Ryzen AI Max+ APU (Strix Halo)"}
+            )
+        )
+        self.assertFalse(cls.isSparkGb10({"os": "Darwin", "gpu_detected": "Apple M4"}))
+
+    def test_reconcileProfile(self) -> None:
+        """Assign bare-metal Ollama on Strix Halo and containerized vLLM on Sparks."""
+        with tempfile.TemporaryDirectory() as td:
+            planner = self._scaffoldPlanner(Path(td).resolve())
+            profile = {
+                "routing_strategy": "pass_through",
+                "service_routing": {
+                    "runner": ["compute"],
+                    "diffusion-runner": ["compute"],
+                },
+                "nodes": [
+                    {
+                        "hostname": "control",
+                        "tier": 2,
+                        "planes": ["control"],
+                        "hardware": {"os": "Linux", "gpu_detected": "No Discrete GPU"},
+                    },
+                    {
+                        "hostname": "compute",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {
+                            "os": "Linux",
+                            "gpu_detected": "AMD Ryzen AI Max+ APU (Strix Halo)",
+                        },
+                    },
+                    {
+                        "hostname": "spark1",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {"os": "Linux", "gpu_detected": "NVIDIA GB10"},
+                    },
+                    {
+                        "hostname": "spark2",
+                        "tier": 2,
+                        "planes": ["compute"],
+                        "hardware": {"os": "Linux", "gpu_detected": "NVIDIA GB10"},
+                    },
+                ],
+            }
+            updated = planner.reconcileProfile(
+                profile,
+                routing_strategy="lexical_predictive",
+                service_routing={"runner": ["compute", "spark1", "spark2"]},
+            )
+            by_host = {n["hostname"]: n for n in updated["nodes"]}
+            self.assertEqual(updated["routing_strategy"], "lexical_predictive")
+            self.assertEqual(
+                by_host["control"]["providers"]["runner"],
+                {"uid": "ollama", "metal": True},
+            )
+            self.assertEqual(
+                by_host["compute"]["providers"]["runner"],
+                {"uid": "ollama", "metal": True},
+            )
+            self.assertEqual(
+                by_host["spark1"]["providers"]["runner"],
+                {"uid": "vllm", "metal": False},
+            )
+            self.assertEqual(
+                by_host["spark2"]["providers"]["runner"],
+                {"uid": "vllm", "metal": False},
+            )
+            self.assertNotIn("diffusion-runner", by_host["spark1"]["providers"])
+
+    def test_flow_magentTopology(self) -> None:
+        """Verify magent topology CLI and vLLM runner service contract."""
+        vllm_dir = PROJECT_ROOT / "services" / "runners" / "vllm"
+        mk_txt = (vllm_dir / "Makefile").read_text(encoding="utf-8")
+        dc_txt = (vllm_dir / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertTrue("SERVICE_NAME = vllm-runner" in mk_txt)
+        self.assertTrue('entrypoint: ["/bin/bash", "-lc"]' in dc_txt)
+
+        magent_path = PROJECT_ROOT / "bin" / "magent.py"
+        spec = importlib.util.spec_from_file_location("_magent_cli", magent_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            prof_file = Path(td).resolve() / "profile.json"
+            prof_file.write_text(
+                json.dumps(
+                    {
+                        "routing_strategy": "pass_through",
+                        "service_routing": {"runner": ["compute"]},
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "tier": 2,
+                                "planes": ["control"],
+                                "hardware": {"os": "Linux"},
+                            },
+                            {
+                                "hostname": "compute",
+                                "tier": 2,
+                                "planes": ["compute"],
+                                "hardware": {
+                                    "os": "Linux",
+                                    "gpu_detected": "AMD Ryzen AI Max+ APU",
+                                },
+                            },
+                            {
+                                "hostname": "spark1",
+                                "tier": 2,
+                                "planes": ["compute"],
+                                "hardware": {
+                                    "os": "Linux",
+                                    "gpu_detected": "NVIDIA GB10",
+                                },
+                            },
+                            {
+                                "hostname": "spark2",
+                                "tier": 2,
+                                "planes": ["compute"],
+                                "hardware": {
+                                    "os": "Linux",
+                                    "gpu_detected": "NVIDIA GB10",
+                                },
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            rc = mod.runCli(
+                [
+                    "--agent-root",
+                    str(PROJECT_ROOT),
+                    "topology",
+                    "--runners",
+                    "compute,spark1,spark2",
+                    "--routing-strategy",
+                    "lexical_predictive",
+                    "--profile",
+                    str(prof_file),
+                    "--json",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            reloaded = json.loads(prof_file.read_text(encoding="utf-8"))
+            by_host = {n["hostname"]: n for n in reloaded["nodes"]}
+            self.assertEqual(
+                by_host["spark1"]["providers"]["runner"]["uid"], "vllm"
+            )
+            self.assertEqual(
+                by_host["compute"]["providers"]["runner"]["uid"], "ollama"
+            )
 
 
 if __name__ == "__main__":
