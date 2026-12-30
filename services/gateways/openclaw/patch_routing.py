@@ -197,42 +197,61 @@ def resolveRoutingProfile(agent_root: Path) -> tuple[str, str]:
 
 
 def provisionWorkspacePlugin(
-    workspace_dir: Path, strategy: str
+    workspace_dir: Path,
+    strategy: str,
+    config_dir: Optional[Path] = None,
 ) -> Path:
-    """Install selected routing JS hook into workspace .openclaw/extensions."""
-    plugin_dir = (
+    """Install selected routing hook into global config and workspace extensions."""
+    ws_plugin_dir = (
         workspace_dir / ".openclaw" / "extensions" / "metaclaw-routing"
     )
+    target_dirs = [ws_plugin_dir]
+    if config_dir is not None:
+        cfg_plugin_dir = config_dir / "extensions" / "metaclaw-routing"
+        if cfg_plugin_dir != ws_plugin_dir:
+            target_dirs.insert(0, cfg_plugin_dir)
+
     routing_dir = _SERVICE_DIR / "modules" / "routing"
     module_path = routing_dir / f"{strategy}.js"
     if module_path.is_file():
-        plugin_dir.mkdir(parents=True, exist_ok=True)
-        manifest = {
-            "id": "metaclaw-routing",
-            "name": "MetaClaw Routing Hook",
-            "description": "Lexical, semantic, and predictive LLM routing.",
-            "configSchema": {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {},
-            },
-        }
-        (plugin_dir / "openclaw.plugin.json").write_text(
-            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
-        )
-        (plugin_dir / "index.ts").write_text(
-            module_path.read_text(encoding="utf-8"), encoding="utf-8"
-        )
-        lexical_helper = routing_dir / "lexical_predictive.js"
-        if strategy == "semantic_predictive" and lexical_helper.is_file():
-            (plugin_dir / "lexical_predictive.js").write_text(
-                lexical_helper.read_text(encoding="utf-8"), encoding="utf-8"
+        manifest_txt = (
+            json.dumps(
+                {
+                    "id": "metaclaw-routing",
+                    "name": "MetaClaw Routing Hook",
+                    "description": "Lexical, semantic, and predictive LLM routing.",
+                    "configSchema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {},
+                    },
+                },
+                indent=2,
             )
-        print(
-            f"SUCCESS: Provisioned Native Workspace Plugin '{strategy}' "
-            f"in {plugin_dir}."
+            + "\n"
         )
-    return plugin_dir
+        hook_txt = module_path.read_text(encoding="utf-8")
+        lexical_helper = routing_dir / "lexical_predictive.js"
+        helper_txt = (
+            lexical_helper.read_text(encoding="utf-8")
+            if strategy == "semantic_predictive" and lexical_helper.is_file()
+            else None
+        )
+        for p_dir in target_dirs:
+            p_dir.mkdir(parents=True, exist_ok=True)
+            (p_dir / "openclaw.plugin.json").write_text(
+                manifest_txt, encoding="utf-8"
+            )
+            (p_dir / "index.ts").write_text(hook_txt, encoding="utf-8")
+            if helper_txt is not None:
+                (p_dir / "lexical_predictive.js").write_text(
+                    helper_txt, encoding="utf-8"
+                )
+        print(
+            f"SUCCESS: Provisioned Native Plugin '{strategy}' "
+            f"in {target_dirs[0]}."
+        )
+    return target_dirs[0]
 
 
 def _collectAllowedOrigins(port: str) -> List[str]:
@@ -319,6 +338,7 @@ def applyBaselineGatewayConfig(
         else f"http://{srch_host}:{srch_port}"
     )
     entries = setdefaultPath(plugins, ["entries"])
+    setdefaultPath(entries, ["metaclaw-routing"])["enabled"] = True
     searx_entry = setdefaultPath(entries, ["searxng"])
     searx_entry["enabled"] = True
     setdefaultPath(searx_entry, ["config", "webSearch"])["baseUrl"] = searx_url
@@ -362,13 +382,14 @@ def _parseAgentYaml(
         entry["model"] = m_name if "/" in m_name else f"openai/{m_name}"
 
     constraints = raw_doc.get("constraints") or {}
-    params: Dict[str, Any] = {"thinking": False, "stream": False}
+    params: Dict[str, Any] = {}
     if isinstance(constraints, Mapping):
         if "max_tokens" in constraints:
             params["maxTokens"] = constraints["max_tokens"]
         if "temperature" in constraints:
             params["temperature"] = constraints["temperature"]
-    entry["params"] = params
+    if params:
+        entry["params"] = params
 
     tools_cfg, pruned_tools = resolveAgentTools(raw_doc.get("tools"))
     entry["tools"] = tools_cfg
@@ -463,10 +484,13 @@ def discoverAgentsAndUtterances(
     merged_list.extend(yaml_entries)
     agents_blk["list"] = merged_list
 
-    if plugin_dir.is_dir():
-        (plugin_dir / "routing_meta.json").write_text(
-            json.dumps(routing_meta, indent=2) + "\n", encoding="utf-8"
-        )
+    meta_txt = json.dumps(routing_meta, indent=2) + "\n"
+    ws_ext = workspace_dir / ".openclaw" / "extensions" / "metaclaw-routing"
+    for ext_dir in {plugin_dir, ws_ext}:
+        if ext_dir.is_dir():
+            (ext_dir / "routing_meta.json").write_text(
+                meta_txt, encoding="utf-8"
+            )
 
     utterances: Dict[str, List[str]] = {}
     for agent_id, meta in routing_meta.items():
@@ -491,7 +515,7 @@ def discoverAgentsAndUtterances(
 def scrubLegacyPluginPaths(
     data: MutableMapping[str, Any], settings: Mapping[str, str]
 ) -> None:
-    """Remove obsolete openclaw.config.js load paths and duplicate entries."""
+    """Remove obsolete openclaw.config.js load paths while keeping active plugins."""
     plugins = data.get("plugins")
     if not isinstance(plugins, MutableMapping):
         return
@@ -509,15 +533,10 @@ def scrubLegacyPluginPaths(
             load_blk["paths"] = paths
         else:
             plugins.pop("load", None)
-    entries = plugins.get("entries")
-    if isinstance(entries, MutableMapping):
-        entries.pop("metaclaw-routing", None)
-        if not entries:
-            plugins.pop("entries", None)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Patch OpenClaw state config, workspace plugin, and utterances YAML."""
+    """Patch OpenClaw state config, global/workspace plugins, and utterances YAML."""
     args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(_SERVICE_DIR)
     settings = loadRuntimeSettings(agent_root)
@@ -537,7 +556,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         agent_root, environ=settings
     )
     strategy, granularity = resolveRoutingProfile(agent_root)
-    plugin_dir = provisionWorkspacePlugin(workspace_dir, strategy)
+    plugin_dir = provisionWorkspacePlugin(
+        workspace_dir, strategy, config_dir=config_dir
+    )
 
     cfg_path = config_dir / "openclaw.json"
     data: Dict[str, Any] = {}

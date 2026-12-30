@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-29 17:29:31. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 18:38:28. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -55,7 +55,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveProfilePath(cls, agent_root: Optional[str | Path] = None, profile_path: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve cluster profile.json in state/agent with legacy fallback.
   - resolveAutoPwd(cls, target_dir: str | Path, explicit_default: Optional[str] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve AUTO_PWD template placeholders relative to parent or service dir.
 
-### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (749 lines, 31,299 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
+### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (717 lines, 30,306 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
 
 - Summary: Zero-CWD node service symlink, provider secret, and cluster DNS enforcer.
 - WMC Imports: mxy.core (platform)

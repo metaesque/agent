@@ -13,6 +13,7 @@ ROUTER_JSON := $(SERVICE_STATE_DIR)/router.json
 STATE_UTTERANCES := $(SERVICE_STATE_DIR)/utterances-$(ROUTER_KIND).yaml
 UTTERANCES_SRC = $(if $(wildcard $(STATE_UTTERANCES)),$(STATE_UTTERANCES),$(SERVICE_SRC_DIR)/utterances-$(ROUTER_KIND).yaml)
 
+RECREATE_DEPS += $(SERVICE_SRC_DIR)/config.yaml $(ROUTER_JSON) $(SERVICE_SRC_DIR)/advanced/patch_entrypoint.py $(SERVICE_SRC_DIR)/advanced/entrypoint.sh
 RESTART_DEPS = $(SERVICE_SRC_DIR)/config.yaml $(ROUTER_JSON) $(SERVICE_SRC_DIR)/advanced/patch_entrypoint.py $(SERVICE_SRC_DIR)/advanced/entrypoint.sh
 
 .PHONY: newcode test router.json

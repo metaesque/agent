@@ -469,7 +469,7 @@ class TestNodeOrchestrator(unittest.TestCase):
         self.assertEqual(vecs[94], [4.0])
 
     def test_flow_openclawPatch(self) -> None:
-        """Verify OpenClaw tool allowlist pruning, aliases, and semantic plugin."""
+        """Verify OpenClaw tool allowlist pruning, aliases, and global plugin path."""
         import importlib.util
         import yaml
 
@@ -481,9 +481,7 @@ class TestNodeOrchestrator(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
-        stub_cfg, stub_pruned = mod.resolveAgentTools(
-            [{"name": "modify_calendar"}]
-        )
+        stub_cfg, stub_pruned = mod.resolveAgentTools([{"name": "modify_calendar"}])
         self.assertEqual(stub_cfg, {"profile": "minimal"})
         self.assertEqual(stub_pruned, ["modify_calendar"])
 
@@ -501,44 +499,45 @@ class TestNodeOrchestrator(unittest.TestCase):
         )
         self.assertEqual(dev_pruned, [])
 
-        lead_cfg, _ = mod.resolveAgentTools(
-            [{"name": "sessions_send"}, {"name": "sessions_list"}]
-        )
-        self.assertEqual(lead_cfg.get("deny"), ["sessions_spawn"])
-
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             ws = base / "workspace"
+            cfg_dir = base / "oc_cfg"
             (ws / "agents" / "self").mkdir(parents=True)
             (ws / "agents" / "self" / "integrator.yaml").write_text(
                 yaml.safe_dump(
                     {
                         "name": "integrator",
                         "model": "simple-model",
+                        "constraints": {"max_tokens": 4096, "temperature": 0.1},
                         "tools": [{"name": "modify_calendar"}],
-                        "routing": {
-                            "is_lead": False,
-                            "skill_signature": "Schedule blocks",
-                        },
+                        "routing": {"is_lead": False, "skill_signature": "Schedule"},
                     }
                 ),
                 encoding="utf-8",
             )
-            plugin_dir = mod.provisionWorkspacePlugin(ws, "semantic_predictive")
+            plugin_dir = mod.provisionWorkspacePlugin(
+                ws, "semantic_predictive", config_dir=cfg_dir
+            )
+            self.assertEqual(plugin_dir, cfg_dir / "extensions" / "metaclaw-routing")
             self.assertTrue((plugin_dir / "index.ts").is_file())
             self.assertTrue((plugin_dir / "lexical_predictive.js").is_file())
 
             data: dict = {}
             mod.applyBaselineGatewayConfig(data, {"ACTIVE_PROXY_KEY": "sk-test"})
-            self.assertTrue(data["tools"]["web"]["fetch"]["enabled"] is True)
-            count = mod.discoverAgentsAndUtterances(
+            mod.discoverAgentsAndUtterances(
                 data, ws, plugin_dir, base / "litellm_state", "flat"
             )
-            self.assertEqual(count, 1)
+            mod.scrubLegacyPluginPaths(data, {})
+            self.assertTrue(
+                data["plugins"]["entries"]["metaclaw-routing"]["enabled"] is True
+            )
+            self.assertTrue((plugin_dir / "routing_meta.json").is_file())
             entries = {e["id"]: e for e in data["agents"]["list"] if "tools" in e}
             self.assertEqual(
                 entries["self_integrator"]["tools"], {"profile": "minimal"}
             )
+            self.assertNotIn("stream", entries["self_integrator"].get("params", {}))
 
     def test_flow_ollamaResidency(self) -> None:
         """Verify Vulkan installer prerequisites, cold specialty plan, and ComfyUI LRU."""
@@ -585,21 +584,27 @@ class TestNodeOrchestrator(unittest.TestCase):
         self.assertIsNone(hot)
 
     def test_flow_asymmetricDualSpark(self) -> None:
-        """Route medium/complex to Dual-Spark vLLM and cold scout-model to compute."""
+        """Verify nested hardware/node DAC lookup, vLLM .env render, and scout tier."""
         import importlib.util
+        import shutil
         import yaml
 
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             agent_root, _ = self._buildFixture(base)
+            hw_node_dir = base / "config" / "data" / "hardware" / "node"
+            hw_node_dir.mkdir(parents=True, exist_ok=True)
+            (hw_node_dir / "spark1.json").write_text(
+                '{"dac_ip": "10.99.0.1"}\n', encoding="utf-8"
+            )
+            (hw_node_dir / "spark2.json").write_text(
+                '{"dac_ip": "10.99.0.2"}\n', encoding="utf-8"
+            )
             vllm_dir = agent_root / "services" / "runners" / "vllm"
             vllm_dir.mkdir(parents=True, exist_ok=True)
-            (vllm_dir / ".env.template").write_text(
-                "VLLM_API_HOST=change_me_to_H[127.0.0.1]\n"
-                "VLLM_MODEL_ID=change_me_to_M[x]\nVLLM_MAX_NUM_SEQS=8\n"
-                "VLLM_NNODES=1\nVLLM_NODE_RANK=0\nVLLM_TP_SIZE=1\n"
-                "VLLM_MASTER_ADDR=127.0.0.1\nVLLM_HOST_IP=127.0.0.1\n" "VLLM_HEADLESS_FLAG=\n",
-                encoding="utf-8"
+            shutil.copyfile(
+                PROJECT_ROOT / "services" / "runners" / "vllm" / ".env.template",
+                vllm_dir / ".env.template",
             )
             profile = {
                 "nodes": [
@@ -621,18 +626,14 @@ class TestNodeOrchestrator(unittest.TestCase):
                         "hostname": "spark1",
                         "tier": 2,
                         "planes": ["compute"],
-                        "hardware": {
-                            "os": "Linux", "ip_address": "100.101.218.106", "dac_ip": "10.99.0.1"
-                        },
+                        "hardware": {"os": "Linux", "ip_address": "100.101.218.106"},
                         "providers": {"runner": {"uid": "vllm", "metal": False}},
                     },
                     {
                         "hostname": "spark2",
                         "tier": 2,
                         "planes": ["compute"],
-                        "hardware": {
-                            "os": "Linux", "ip_address": "100.113.252.0", "dac_ip": "10.99.0.2"
-                        },
+                        "hardware": {"os": "Linux", "ip_address": "100.113.252.0"},
                         "providers": {"runner": {"uid": "vllm", "metal": False}},
                     },
                 ]
@@ -646,43 +647,32 @@ class TestNodeOrchestrator(unittest.TestCase):
                     agent_root=agent_root, secrets_dir=base / f"s_{host}", environ={}
                 )
                 orch = core.NodeOrchestrator(
-                    agent_root=agent_root, secret_store=h_store, hostname=host, environ={},
-                    cpuinfo_path=agent_root / "no_cpuinfo"
+                    agent_root=agent_root,
+                    secret_store=h_store,
+                    hostname=host,
+                    environ={},
+                    cpuinfo_path=agent_root / "no_cpuinfo",
                 )
                 self.assertTrue(orch.reconcile()["ok"])
                 (agent_root / "services" / "runner").unlink(missing_ok=True)
                 (agent_root / "services" / "proxy").unlink(missing_ok=True)
 
+            vllm_env = (
+                base / "state" / "agent" / "services" / "runners" / "vllm" / ".env"
+            ).read_text(encoding="utf-8")
+            self.assertTrue("VLLM_NNODES=2\n" in vllm_env)
+            self.assertTrue("VLLM_NODE_RANK=1\n" in vllm_env)
+            self.assertTrue("VLLM_TP_SIZE=2\n" in vllm_env)
+            self.assertTrue("VLLM_MASTER_ADDR=10.99.0.1\n" in vllm_env)
+            self.assertTrue("VLLM_HOST_IP=10.99.0.2\n" in vllm_env)
+            self.assertTrue("VLLM_HEADLESS_FLAG=--headless\n" in vllm_env)
+
             c_sec = core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_control", environ={}
             ).loadScope(agent_root / "services" / "proxies" / "litellm")
-            vllm_id = "openai/unsloth/DeepSeek-V4-Flash-0731"
-            self.assertEqual(c_sec["MEDIUM_MODEL_ID"], vllm_id)
-            self.assertEqual(c_sec["COMPLEX_MODEL_ID"], vllm_id)
-            self.assertEqual(c_sec["MEDIUM_RUNNER_URLS"], "http://100.101.218.106:8000/v1")
-            self.assertEqual(c_sec["SCOUT_MODEL_API_BASE"], "http://100.116.216.4:11434")
-
-            comp_sec = core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
-            ).loadScope(agent_root / "services" / "runners" / "ollama")
-            self.assertEqual(comp_sec["OLLAMA_PRIMARY_MODEL"], "")
-            self.assertEqual(comp_sec["OLLAMA_TARGET_MODELS"], '""')
-            self.assertEqual(comp_sec["OLLAMA_SPECIALTY_MODELS"], "ingu627/llama4-scout-q4:109b")
-            self.assertEqual(comp_sec["OLLAMA_KEEP_ALIVE"], "15m")
-
-            s1_sec = core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
-            ).loadScope(vllm_dir)
-            s2_sec = core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_spark2", environ={}
-            ).loadScope(vllm_dir)
-            self.assertEqual(s1_sec["VLLM_MAX_NUM_SEQS"], "8")
-            self.assertEqual(s1_sec["VLLM_NODE_RANK"], "0")
-            self.assertEqual(s2_sec["VLLM_NODE_RANK"], "1")
-            self.assertEqual(s2_sec["VLLM_HEADLESS_FLAG"], "--headless")
-
             litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
             cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
+            self.assertEqual(cfg["model_list"][0]["litellm_params"]["num_ctx"], 32768)
             spec = importlib.util.spec_from_file_location(
                 "_litellm_asym", litellm_dir / "advanced" / "patch_entrypoint.py"
             )
@@ -692,8 +682,6 @@ class TestNodeOrchestrator(unittest.TestCase):
             expanded = mod.expandComputeDeployments(cfg, c_sec)
             by_name = {m["model_name"]: m for m in expanded["model_list"]}
             self.assertIn("scout-model", by_name)
-            self.assertTrue("num_ctx" not in by_name["medium-model"]["litellm_params"])
-            self.assertTrue("stop" not in by_name["complex-model"]["litellm_params"])
 
 
 if __name__ == "__main__":

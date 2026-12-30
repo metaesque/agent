@@ -199,13 +199,14 @@ class NodeOrchestrator:
         host = str(node.get("hostname") or "").strip()
         if not host:
             return ""
-        cfg_dir = HostPaths.resolveConfigDir(
-            self.agent_root, environ=self.environ
-        )
-        for cand in (
-            cfg_dir / "data" / "hardware" / f"{host}.json",
-            cfg_dir / "hardware" / f"{host}.json",
+        cfg_dir = HostPaths.resolveConfigDir(self.agent_root, environ=self.environ)
+        for sub in (
+            ("data", "hardware", "node"),
+            ("data", "hardware"),
+            ("hardware", "node"),
+            ("hardware",),
         ):
+            cand = cfg_dir.joinpath(*sub, f"{host}.json")
             if cand.is_file():
                 data = platform.AtomicUtf8Io.readJson(cand, default={})
                 if isinstance(data, Mapping) and data.get("dac_ip"):
@@ -433,63 +434,46 @@ class NodeOrchestrator:
                 if local_bind_ip != "127.0.0.1"
                 else "http://host.docker.internal:11434"
             )
-            env_data["SIMPLE_MODEL_ID"] = target_simple.replace(
-                "ollama/", "ollama_chat/"
-            )
-            env_data["SIMPLE_MODEL_API_BASE"] = simple_base
-            env_data["SIMPLE_MODEL_API_KEY"] = "sk-local-ollama-key"
-
-            med_is_vllm = target_medium.startswith("openai/")
-            env_data["MEDIUM_MODEL_ID"] = (
-                target_medium
-                if med_is_vllm
-                else target_medium.replace("ollama/", "ollama_chat/")
-            )
-            env_data["MEDIUM_MODEL_API_BASE"] = med_base
-            env_data["MEDIUM_MODEL_API_KEY"] = (
-                "sk-local-vllm-key" if med_is_vllm else "sk-local-ollama-key"
-            )
-
-            comp_is_vllm = target_complex.startswith("openai/")
-            env_data["COMPLEX_MODEL_ID"] = (
-                target_complex
-                if comp_is_vllm
-                else target_complex.replace("ollama/", "ollama_chat/")
-            )
-            env_data["COMPLEX_MODEL_API_BASE"] = comp_base
-            env_data["COMPLEX_MODEL_API_KEY"] = (
-                "sk-local-vllm-key" if comp_is_vllm else "sk-local-ollama-key"
-            )
-            if specialty_urls:
-                env_data["SCOUT_MODEL_ID"] = (
-                    f"ollama_chat/{self.DEFAULT_SCOUT_MODEL}"
+            for prefix, raw_mod, base_url in (
+                ("SIMPLE", target_simple, simple_base),
+                ("MEDIUM", target_medium, med_base),
+                ("COMPLEX", target_complex, comp_base),
+            ):
+                is_vllm = raw_mod.startswith("openai/")
+                env_data[f"{prefix}_MODEL_ID"] = (
+                    raw_mod if is_vllm else raw_mod.replace("ollama/", "ollama_chat/")
                 )
+                env_data[f"{prefix}_MODEL_API_BASE"] = base_url
+                env_data[f"{prefix}_MODEL_API_KEY"] = (
+                    "sk-local-vllm-key" if is_vllm else "sk-local-ollama-key"
+                )
+            if specialty_urls:
+                env_data["SCOUT_MODEL_ID"] = f"ollama_chat/{self.DEFAULT_SCOUT_MODEL}"
                 env_data["SCOUT_MODEL_API_BASE"] = str(specialty_urls[0])
                 env_data["SCOUT_MODEL_API_KEY"] = "sk-local-ollama-key"
             else:
                 env_data["SCOUT_MODEL_ID"] = env_data["COMPLEX_MODEL_ID"]
                 env_data["SCOUT_MODEL_API_BASE"] = comp_base
                 env_data["SCOUT_MODEL_API_KEY"] = env_data["COMPLEX_MODEL_API_KEY"]
-
             env_data["MEDIUM_RUNNER_URLS"] = ",".join(medium_urls)
             env_data["COMPLEX_RUNNER_URLS"] = ",".join(complex_urls)
             env_data["COMPUTE_RUNNER_URLS"] = ",".join(union_urls)
         else:
-            env_data["SIMPLE_MODEL_ID"] = "gemini/gemini-2.5-flash-lite"
-            env_data["SIMPLE_MODEL_API_BASE"] = ""
-            env_data["SIMPLE_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
-            env_data["MEDIUM_MODEL_ID"] = target_medium
-            env_data["MEDIUM_MODEL_API_BASE"] = ""
-            env_data["MEDIUM_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
-            env_data["COMPLEX_MODEL_ID"] = target_complex
-            env_data["COMPLEX_MODEL_API_BASE"] = ""
-            env_data["COMPLEX_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
-            env_data["SCOUT_MODEL_ID"] = "gemini/gemini-2.5-pro"
-            env_data["SCOUT_MODEL_API_BASE"] = ""
-            env_data["SCOUT_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
-            env_data["MEDIUM_RUNNER_URLS"] = ""
-            env_data["COMPLEX_RUNNER_URLS"] = ""
-            env_data["COMPUTE_RUNNER_URLS"] = ""
+            for prefix, cloud_mod in (
+                ("SIMPLE", "gemini/gemini-2.5-flash-lite"),
+                ("MEDIUM", target_medium),
+                ("COMPLEX", target_complex),
+                ("SCOUT", "gemini/gemini-2.5-pro"),
+            ):
+                env_data[f"{prefix}_MODEL_ID"] = cloud_mod
+                env_data[f"{prefix}_MODEL_API_BASE"] = ""
+                env_data[f"{prefix}_MODEL_API_KEY"] = "${GEMINI_API_KEY}"
+            for url_key in (
+                "MEDIUM_RUNNER_URLS",
+                "COMPLEX_RUNNER_URLS",
+                "COMPUTE_RUNNER_URLS",
+            ):
+                env_data[url_key] = ""
 
         env_data["FRONTIER_MODEL_ID"] = "gemini/gemini-3.1-pro-preview"
         env_data["FRONTIER_MODEL_API_BASE"] = ""
@@ -544,6 +528,15 @@ class NodeOrchestrator:
             return True
         return False
 
+    def _resolveVllmModel(self) -> str:
+        """Return configured or default primary Dual-Spark vLLM model tag."""
+        vllm_dir = self.agent_root / "services" / "runners" / "vllm"
+        saved = self.secret_store.loadScope(vllm_dir) if vllm_dir.is_dir() else {}
+        raw = str(saved.get("VLLM_MODEL_ID") or "").strip()
+        if raw and not raw.startswith(HostPaths.PLACEHOLDER_PREFIX):
+            return raw
+        return self.DEFAULT_VLLM_MODEL
+
     def _provisionProviders(
         self,
         my_node: Mapping[str, Any],
@@ -552,40 +545,23 @@ class NodeOrchestrator:
         cluster_nodes: Sequence[Mapping[str, Any]],
     ) -> int:
         """Create service symlinks, state .metal flags, 0600 secrets, and .env."""
-        tier_val = max(
-            [self.tierWeight(n.get("tier", 0)) for n in cluster_nodes] + [0]
-        )
-        tier_urls = self.resolveTierUrls(cluster_nodes)
-        med_urls = tier_urls["medium"]
-        comp_urls = tier_urls["complex"]
-        spec_urls = tier_urls["specialty"]
-        has_vllm = bool(tier_urls["vllm"])
-        asymmetric = bool(tier_urls["ollama"]) and has_vllm
+        tier_val = max([self.tierWeight(n.get("tier", 0)) for n in cluster_nodes] + [0])
+        t_urls = self.resolveTierUrls(cluster_nodes)
+        has_vllm = bool(t_urls["vllm"])
+        asymmetric = bool(t_urls["ollama"]) and has_vllm
+        vllm_model = self._resolveVllmModel()
+        local_ip = self.resolveMeshBindIp(my_node, cluster_nodes)
 
-        vllm_dir = self.agent_root / "services" / "runners" / "vllm"
-        vllm_saved = (
-            self.secret_store.loadScope(vllm_dir) if vllm_dir.is_dir() else {}
-        )
-        raw_vllm_mod = str(vllm_saved.get("VLLM_MODEL_ID") or "").strip()
-        vllm_model = (
-            raw_vllm_mod
-            if raw_vllm_mod
-            and not raw_vllm_mod.startswith(HostPaths.PLACEHOLDER_PREFIX)
-            else self.DEFAULT_VLLM_MODEL
-        )
-
-        local_bind_ip = self.resolveMeshBindIp(my_node, cluster_nodes)
         t_simple = "ollama/gemma4:e4b"
-        if tier_val >= 2 and (med_urls or comp_urls):
-            if has_vllm:
-                t_med = f"openai/{vllm_model}"
-                t_comp = f"openai/{vllm_model}"
-            else:
-                t_med = "ollama/qwen3:32b"
-                t_comp = f"ollama/{self.DEFAULT_SCOUT_MODEL}"
+        if tier_val >= 2 and (t_urls["medium"] or t_urls["complex"]):
+            t_med = f"openai/{vllm_model}" if has_vllm else "ollama/qwen3:32b"
+            t_comp = (
+                f"openai/{vllm_model}"
+                if has_vllm
+                else f"ollama/{self.DEFAULT_SCOUT_MODEL}"
+            )
         else:
-            t_med = "gemini/gemini-2.5-flash"
-            t_comp = "gemini/gemini-3.1-pro-preview"
+            t_med, t_comp = "gemini/gemini-2.5-flash", "gemini/gemini-3.1-pro-preview"
 
         services_dir = self.agent_root / "services"
         mapped = 0
@@ -601,10 +577,10 @@ class NodeOrchestrator:
             real_dir = services_dir / uids / provider
             real_dir.mkdir(parents=True, exist_ok=True)
             (real_dir / ".metal").unlink(missing_ok=True)
-            state_prov_dir = self._serviceStateDir(real_dir)
-            metal_flag = state_prov_dir / ".metal"
+            state_dir = self._serviceStateDir(real_dir)
+            metal_flag = state_dir / ".metal"
             if metal:
-                state_prov_dir.mkdir(parents=True, exist_ok=True)
+                state_dir.mkdir(parents=True, exist_ok=True)
                 platform.AtomicUtf8Io.writeTextAtomic(metal_flag, "1\n")
             else:
                 metal_flag.unlink(missing_ok=True)
@@ -612,33 +588,25 @@ class NodeOrchestrator:
             env_data = self.secret_store.loadScope(
                 real_dir, migrate_legacy=True, delete_legacy=True
             )
-            seeded = False
             if provider == "ollama":
                 self._seedOllamaSecrets(
-                    env_data,
-                    my_node,
-                    cluster_nodes,
-                    t_simple,
-                    t_med,
-                    asymmetric_vllm=asymmetric,
+                    env_data, my_node, cluster_nodes, t_simple, t_med, asymmetric
                 )
                 seeded = True
             elif provider == "vllm":
-                self._seedVllmSecrets(
-                    env_data, my_node, cluster_nodes, vllm_model
-                )
+                self._seedVllmSecrets(env_data, my_node, cluster_nodes, vllm_model)
                 seeded = True
             elif provider == "litellm":
                 self._seedLitellmSecrets(
                     env_data,
                     tier_val,
-                    med_urls,
-                    comp_urls,
+                    t_urls["medium"],
+                    t_urls["complex"],
                     t_simple,
                     t_med,
                     t_comp,
-                    local_bind_ip=local_bind_ip,
-                    specialty_urls=spec_urls,
+                    local_bind_ip=local_ip,
+                    specialty_urls=t_urls["specialty"],
                 )
                 seeded = True
             else:
