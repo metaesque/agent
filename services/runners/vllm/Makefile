@@ -6,18 +6,7 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
-define load_vllm_env
-eval "$$($(SYS_PYTHON) -c 'import pathlib,shlex,sys
-for arg in sys.argv[1:]:
- p=pathlib.Path(arg)
- if not p.is_file(): continue
- for raw in p.read_text(encoding="utf-8",errors="replace").splitlines():
-  s=raw.strip()
-  if s and not s.startswith("#") and "=" in s:
-   k,v=s.split("=",1); k=k.strip()
-   if k.isidentifier(): print(f"export {k}={shlex.quote(v.strip())}")
-' "$(AGENT_STATE_DIR)/.env" "$(AGENT_STATE_DIR)/.env.cluster" "$(SERVICE_ENV_FILE)")"
-endef
+LOAD_VLLM_ENV = eval "$$($(SYS_PYTHON) "$(SERVICE_SRC_DIR)/pull_models.py" --shell-env "$(FRAMEWORK_ROOT)")"
 
 .PHONY: models wait-api pull-image pull-models
 
@@ -32,7 +21,7 @@ pull-models:
 	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --models-only "$(FRAMEWORK_ROOT)"
 
 models:
-	@$(load_vllm_env); \
+	@$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	NNODES="$${VLLM_NNODES:-1}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \
@@ -54,7 +43,7 @@ models:
 	fi
 
 wait-api:
-	@$(load_vllm_env); \
+	@$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
 		sleep 6; \
@@ -93,7 +82,7 @@ wait-api:
 	fi
 
 post-check-status:
-	@$(load_vllm_env); \
+	@$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \
 	PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \

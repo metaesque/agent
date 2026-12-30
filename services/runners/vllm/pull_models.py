@@ -483,6 +483,25 @@ def pullHfModel(
     return dest_dir
 
 
+SHELL_ENV_PREFIXES: Tuple[str, ...] = (
+    "VLLM_",
+    "MESH_",
+    "ACTIVE_",
+    "HF_",
+    "EXTERNAL_",
+)
+
+
+def formatShellEnv(cfg: Mapping[str, str]) -> str:
+    """Emit POSIX sh export statements with shell-quoted values."""
+    import shlex
+
+    lines: List[str] = []
+    for key in sorted(cfg):
+        if key.isidentifier() and key.startswith(SHELL_ENV_PREFIXES):
+            lines.append(f"export {key}={shlex.quote(str(cfg[key]))}")
+    return "\n".join(lines)
+
 def buildParser() -> argparse.ArgumentParser:
     """Build zero-CWD CLI argument parser for vLLM image and model staging."""
     parser = argparse.ArgumentParser(
@@ -491,6 +510,7 @@ def buildParser() -> argparse.ArgumentParser:
     parser.add_argument("framework_root", nargs="?", default=None)
     parser.add_argument("--image-only", action="store_true")
     parser.add_argument("--models-only", action="store_true")
+    parser.add_argument("--shell-env", action="store_true")
     parser.add_argument("--interval", type=float, default=3.0)
     return parser
 
@@ -504,6 +524,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else core.HostPaths.inferAgentRoot(_SERVICE_DIR)
     )
     cfg = loadVllmConfig(agent_root)
+    if args.shell_env:
+        rendered = formatShellEnv(cfg)
+        if rendered:
+            print(rendered, flush=True)
+        return 0
+
     ext_dir = Path(
         cfg.get("EXTERNAL_DRIVE_PATH")
         or core.HostPaths.resolveExternalDir(agent_root, environ=cfg)

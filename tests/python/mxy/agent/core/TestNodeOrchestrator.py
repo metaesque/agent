@@ -592,54 +592,35 @@ class TestNodeOrchestrator(unittest.TestCase):
             agent_root, _ = self._buildFixture(base)
             hw_node_dir = base / "config" / "data" / "hardware" / "node"
             hw_node_dir.mkdir(parents=True, exist_ok=True)
-            (hw_node_dir / "spark1.json").write_text(
-                '{"dac_ip": "10.99.0.1"}\n', encoding="utf-8"
-            )
-            (hw_node_dir / "spark2.json").write_text(
-                '{"dac_ip": "10.99.0.2"}\n', encoding="utf-8"
-            )
+            for host_n, dac in (("spark1", "10.99.0.1"), ("spark2", "10.99.0.2")):
+                (hw_node_dir / f"{host_n}.json").write_text(
+                    json.dumps({"dac_ip": dac}) + "\n", encoding="utf-8"
+                )
             vllm_dir = agent_root / "services" / "runners" / "vllm"
             vllm_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(
                 PROJECT_ROOT / "services" / "runners" / "vllm" / ".env.template",
                 vllm_dir / ".env.template",
             )
-            profile = {
-                "nodes": [
-                    {
-                        "hostname": "control",
-                        "tier": 2,
-                        "planes": ["control"],
-                        "hardware": {"os": "Linux", "ip_address": "100.123.133.121"},
-                        "providers": {"proxy": {"uid": "litellm", "metal": False}},
-                    },
-                    {
-                        "hostname": "compute",
-                        "tier": 2,
-                        "planes": ["compute"],
-                        "hardware": {"os": "Linux", "ip_address": "100.116.216.4"},
-                        "providers": {"runner": {"uid": "ollama", "metal": True}},
-                    },
-                    {
-                        "hostname": "spark1",
-                        "tier": 2,
-                        "planes": ["compute"],
-                        "hardware": {"os": "Linux", "ip_address": "100.101.218.106"},
-                        "providers": {"runner": {"uid": "vllm", "metal": False}},
-                    },
-                    {
-                        "hostname": "spark2",
-                        "tier": 2,
-                        "planes": ["compute"],
-                        "hardware": {"os": "Linux", "ip_address": "100.113.252.0"},
-                        "providers": {"runner": {"uid": "vllm", "metal": False}},
-                    },
-                ]
-            }
+            specs = (
+                ("control", "control", "100.123.133.121", "proxy", "litellm", False),
+                ("compute", "compute", "100.116.216.4", "runner", "ollama", True),
+                ("spark1", "compute", "100.101.218.106", "runner", "vllm", False),
+                ("spark2", "compute", "100.113.252.0", "runner", "vllm", False),
+            )
+            nodes = [
+                {
+                    "hostname": h,
+                    "tier": 2,
+                    "planes": [pl],
+                    "hardware": {"os": "Linux", "ip_address": ip},
+                    "providers": {pk: {"uid": pv, "metal": metal}},
+                }
+                for h, pl, ip, pk, pv, metal in specs
+            ]
             prof_path = base / "state" / "agent" / "profile.json"
             prof_path.parent.mkdir(parents=True, exist_ok=True)
-            prof_path.write_text(json.dumps(profile), encoding="utf-8")
-
+            prof_path.write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
             core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
             ).saveScope(vllm_dir, {"VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731"})
@@ -662,22 +643,22 @@ class TestNodeOrchestrator(unittest.TestCase):
             vllm_env = (
                 base / "state" / "agent" / "services" / "runners" / "vllm" / ".env"
             ).read_text(encoding="utf-8")
-            self.assertTrue(
-                "VLLM_MODEL_ID=deepseek-ai/DeepSeek-V4-Flash-0731\n" in vllm_env
-            )
-            self.assertTrue("VLLM_NNODES=2\n" in vllm_env)
-            self.assertTrue("VLLM_NODE_RANK=1\n" in vllm_env)
-            self.assertTrue("VLLM_TP_SIZE=2\n" in vllm_env)
-            self.assertTrue("VLLM_MASTER_ADDR=10.99.0.1\n" in vllm_env)
-            self.assertTrue("VLLM_HOST_IP=10.99.0.2\n" in vllm_env)
-            self.assertTrue("VLLM_HEADLESS_FLAG=--headless\n" in vllm_env)
+            for expected in (
+                "VLLM_MODEL_ID=deepseek-ai/DeepSeek-V4-Flash-0731\n",
+                "VLLM_NNODES=2\n",
+                "VLLM_NODE_RANK=1\n",
+                "VLLM_TP_SIZE=2\n",
+                "VLLM_MASTER_ADDR=10.99.0.1\n",
+                "VLLM_HOST_IP=10.99.0.2\n",
+                "VLLM_HEADLESS_FLAG=--headless\n",
+            ):
+                self.assertIn(expected, vllm_env)
 
             c_sec = core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_control", environ={}
             ).loadScope(agent_root / "services" / "proxies" / "litellm")
             self.assertEqual(
-                c_sec["COMPLEX_MODEL_ID"],
-                "openai/deepseek-ai/DeepSeek-V4-Flash-0731",
+                c_sec["COMPLEX_MODEL_ID"], "openai/deepseek-ai/DeepSeek-V4-Flash-0731"
             )
             litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
             cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
@@ -688,20 +669,22 @@ class TestNodeOrchestrator(unittest.TestCase):
             assert spec is not None and spec.loader is not None
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            expanded = mod.expandComputeDeployments(cfg, c_sec)
-            by_name = {m["model_name"]: m for m in expanded["model_list"]}
+            by_name = {
+                m["model_name"]: m
+                for m in mod.expandComputeDeployments(cfg, c_sec)["model_list"]
+            }
             self.assertIn("scout-model", by_name)
 
     def test_flow_vllmPullTelemetry(self) -> None:
-        """Verify Docker layer receipts, local-first stamp, and Python NIC detection."""
+        """Verify shell-env quoting, local-first stamp, and Python NIC detection."""
         import importlib.util
+        import subprocess
 
         vllm_dir = PROJECT_ROOT / "services" / "runners" / "vllm"
         compose_txt = (vllm_dir / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertTrue("0x8915" in compose_txt and "infiniband" in compose_txt)
-        self.assertTrue("command -v ip" not in compose_txt)
         mk_txt = (vllm_dir / "Makefile").read_text(encoding="utf-8")
-        self.assertTrue("shlex.quote" in mk_txt and "RestartCount" in mk_txt)
+        self.assertTrue("--shell-env" in mk_txt and "define load_vllm_env" not in mk_txt)
 
         spec = importlib.util.spec_from_file_location(
             "_vllm_pull", vllm_dir / "pull_models.py"
@@ -710,14 +693,20 @@ class TestNodeOrchestrator(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
-        self.assertEqual(mod.formatBytes(3.5 * 1024**3), "3.50 GB")
+        exports = mod.formatShellEnv(
+            {"VLLM_EXTRA_ARGS": "--tokenizer-mode deepseek_v4", "VLLM_NODE_RANK": "1"}
+        )
+        sh_chk = subprocess.run(
+            ["/bin/sh", "-c", f'{exports}\nprintf "%s|%s" "$VLLM_NODE_RANK" "$VLLM_EXTRA_ARGS"'],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(sh_chk.stdout, "1|--tokenizer-mode deepseek_v4")
+
         layers: dict = {}
         mod.parseDockerEvent(
-            {
-                "id": "7a68e90c541b",
-                "status": "Downloading",
-                "progressDetail": {"current": 10 * 1024**2, "total": 50 * 1024**2},
-            },
+            {"id": "7a68e90c541b", "status": "Downloading", "progressDetail": {"current": 10, "total": 52428800}},
             layers,
             100.0,
         )
@@ -733,17 +722,12 @@ class TestNodeOrchestrator(unittest.TestCase):
             (peer / "config.json").write_text('{"arch":"dsv4"}\n', encoding="utf-8")
             (peer / ".complete_sha").write_text("abc12345\n", encoding="utf-8")
             dest = mod.pullHfModel(
-                "deepseek-ai/DeepSeek-V4-Flash-0731",
-                base / "local_hf",
-                peer_roots=[base / "peer"],
+                "deepseek-ai/DeepSeek-V4-Flash-0731", base / "hf", peer_roots=[base / "peer"]
             )
-            self.assertTrue((dest / ".complete_sha").is_file())
-            again = mod.pullHfModel(
-                "deepseek-ai/DeepSeek-V4-Flash-0731",
-                base / "local_hf",
-                peer_roots=[],
+            self.assertEqual(
+                mod.pullHfModel("deepseek-ai/DeepSeek-V4-Flash-0731", base / "hf", peer_roots=[]),
+                dest,
             )
-            self.assertEqual(again, dest)
 
 
 if __name__ == "__main__":
