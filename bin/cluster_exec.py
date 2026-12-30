@@ -10,7 +10,7 @@ import shlex
 import socket
 import subprocess
 import sys
-from typing import Optional, Sequence
+from typing import Mapping, Optional, Sequence
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _AGENT_ROOT = _SCRIPT_DIR.parent
@@ -22,6 +22,15 @@ for _py_dir in (
         sys.path.insert(0, str(_py_dir))
 
 from mxy.agent import core  # HostPaths  # noqa: E402
+
+
+def isDumbTerminal(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Return True inside Emacs subshells, TRAMP pipes, or TERM=dumb."""
+    env = environ if environ is not None else os.environ
+    term = str(env.get("TERM") or "").strip().lower()
+    if not sys.stdout.isatty() or term in ("", "dumb"):
+        return True
+    return bool(env.get("INSIDE_EMACS") or env.get("NO_COLOR"))
 
 
 def buildParser() -> argparse.ArgumentParser:
@@ -60,6 +69,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     default_user = os.environ.get("USER") or getpass.getuser()
     ssh_key = Path.home() / ".ssh" / "id_ed25519_metaesque"
     target_q = shlex.quote(args.target)
+    dumb = isDumbTerminal()
 
     for node in profile.get("nodes", []):
         hostname = node.get("hostname")
@@ -67,27 +77,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         user = node.get("ssh_user") or default_user
         print(
             f"\n[Cluster Exec] Executing 'make {args.target}' on "
-            f"{hostname} ({ip_addr})..."
+            f"{hostname} ({ip_addr})...",
+            flush=True,
         )
-        print("-" * 60)
+        print("-" * 60, flush=True)
 
         if hostname == local_host:
             subprocess.run(["make", "-C", str(agent_root), args.target], check=False)
         else:
-            cmd = [
-                "ssh",
-                "-t",
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "LogLevel=ERROR",
-            ]
+            cmd = ["ssh"]
+            if not dumb:
+                cmd.append("-t")
+            cmd.extend(["-o", "StrictHostKeyChecking=no", "-o", "LogLevel=ERROR"])
             if ssh_key.is_file():
                 cmd.extend(["-i", str(ssh_key)])
+            env_prefix = "TERM=dumb NO_COLOR=1 " if dumb else ""
             remote_sh = (
                 "if [ -f ~/workspace/src/projects/agent/Makefile ]; then "
                 "cd ~/workspace/src/projects/agent; else cd ~/repo; fi && "
-                f"make {target_q}"
+                f"{env_prefix}make {target_q}"
             )
             cmd.extend([f"{user}@{ip_addr}", remote_sh])
             subprocess.run(cmd, check=False)

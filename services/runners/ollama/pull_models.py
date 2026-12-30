@@ -168,9 +168,28 @@ def resolveModelPlan(
     return pull_list, hot_model
 
 
-def pullOneModel(host: str, port: str, model_name: str) -> None:
-    """Stream /api/pull progress for model_name with real-time throughput."""
+def isDumbTerminal(
+    environ: Optional[Mapping[str, str]] = None,
+    isatty: Optional[bool] = None,
+) -> bool:
+    """Return True when stdout lacks ANSI cursor control (TERM=dumb or TRAMP)."""
+    env = environ if environ is not None else os.environ
+    tty_ok = sys.stdout.isatty() if isatty is None else bool(isatty)
+    term = str(env.get("TERM") or "").strip().lower()
+    if not tty_ok or term in ("", "dumb"):
+        return True
+    return bool(env.get("INSIDE_EMACS") or env.get("NO_COLOR"))
+
+def pullOneModel(
+    host: str,
+    port: str,
+    model_name: str,
+    dumb_term: Optional[bool] = None,
+) -> None:
+    """Stream /api/pull progress with TERM=dumb and Emacs TRAMP line fallback."""
     t0 = time.time()
+    use_lines = isDumbTerminal() if dumb_term is None else bool(dumb_term)
+    interval = 3.0 if use_lines else 0.25
     print(f"  -> Pulling {model_name} via {host}:{port}...", flush=True)
     url = f"http://{host}:{port}/api/pull"
     payload = json.dumps({"name": model_name, "stream": True}).encode("utf-8")
@@ -194,23 +213,33 @@ def pullOneModel(host: str, port: str, model_name: str) -> None:
                 total = int(evt.get("total") or 0)
                 comp = int(evt.get("completed") or 0)
                 now = time.time()
-                if total > 0 and (now - last_print >= 0.25 or comp == total):
+                if total > 0 and (now - last_print >= interval or comp == total):
                     last_print = now
-                    printed_bar = True
                     pct = (comp / total) * 100.0
                     elapsed = max(0.001, now - t0)
                     speed_mbs = (comp / (1024 * 1024)) / elapsed
                     rem_sec = (
                         ((total - comp) / (comp / elapsed)) if comp > 0 else 0
                     )
-                    filled = int(24 * comp // total)
-                    bar = "#" * filled + "-" * (24 - filled)
-                    sys.stdout.write(
-                        f"\r     [{bar}] {pct:5.1f}% "
-                        f"({comp / (1024**3):.2f}/{total / (1024**3):.2f} GB) | "
-                        f"{speed_mbs:5.1f} MB/s | ETA: {int(rem_sec)}s   "
-                    )
-                    sys.stdout.flush()
+                    if use_lines:
+                        digest = str(evt.get("digest") or "")[-12:]
+                        lbl = f" {digest}" if digest else ""
+                        print(
+                            f"     [{model_name}{lbl}] {pct:5.1f}% "
+                            f"({comp / (1024**3):.2f}/{total / (1024**3):.2f} GB) | "
+                            f"{speed_mbs:5.1f} MB/s | ETA: {int(rem_sec)}s",
+                            flush=True,
+                        )
+                    else:
+                        printed_bar = True
+                        filled = int(24 * comp // total)
+                        bar = "#" * filled + "-" * (24 - filled)
+                        sys.stdout.write(
+                            f"\r     [{bar}] {pct:5.1f}% "
+                            f"({comp / (1024**3):.2f}/{total / (1024**3):.2f} GB) | "
+                            f"{speed_mbs:5.1f} MB/s | ETA: {int(rem_sec)}s   "
+                        )
+                        sys.stdout.flush()
 
             total_elapsed = time.time() - t0
             if printed_bar:

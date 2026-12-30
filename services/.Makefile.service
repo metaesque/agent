@@ -1,8 +1,6 @@
-# ==============================================================================
 # SHARED SERVICE INFRASTRUCTURE INHERITANCE LAYER
 # Included by agent/services/**/Makefile via:
 #   include $(FRAMEWORK_ROOT)/services/.Makefile.service
-# ==============================================================================
 
 unexport COMPOSE_FILE
 
@@ -55,7 +53,14 @@ export AGENT_STATE_DIR SERVICE_SRC_DIR SERVICE_STATE_DIR SERVICE_ENV_FILE METAL_
 export RELDB_ENV_FILE PROXY_ENV_FILE GATEWAY_ENV_FILE MESH_BIND_IP
 export
 
-DOCKER_COMPOSE = docker compose --project-directory "$(SERVICE_SRC_DIR)" $(if $(wildcard $(SERVICE_ENV_FILE)),--env-file "$(SERVICE_ENV_FILE)",)
+DUMB_TERM := $(if $(or $(filter dumb,$(TERM)),$(INSIDE_EMACS),$(NO_COLOR)),1,)
+ifeq ($(DUMB_TERM),1)
+COMPOSE_ANSI := never
+BUILDKIT_PROGRESS := plain
+export COMPOSE_ANSI BUILDKIT_PROGRESS
+endif
+
+DOCKER_COMPOSE = docker compose $(if $(DUMB_TERM),--ansi never --progress plain,) --project-directory "$(SERVICE_SRC_DIR)" $(if $(wildcard $(SERVICE_ENV_FILE)),--env-file "$(SERVICE_ENV_FILE)",)
 
 RECREATE_DEPS ?= $(wildcard $(SERVICE_SRC_DIR)/docker-compose.yml) $(if $(wildcard $(SERVICE_SRC_DIR)/.env.template),$(SERVICE_ENV_FILE),) $(if $(wildcard $(FRAMEWORK_ROOT)/.env.template),$(AGENT_STATE_DIR)/.env,)
 RESTART_DEPS ?=

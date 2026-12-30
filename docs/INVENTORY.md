@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 371 (4.57M)
+Scope: agent | Listed Files: 372 (4.59M)
 
 ## agent (5 files, 43.8K)
 - .gitignore | 734B 57L 12-29
@@ -8,11 +8,12 @@ Scope: agent | Listed Files: 371 (4.57M)
 - project.json | 260B 13L 12-29 | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L 12-28
 
-## agent/bin (39 files, 181.7K)
+## agent/bin (40 files, 200.6K)
 - .gitignore | 13B 1L 06-25
+- audit_conduits.py | 18.5K 514L 12-29 | cli; fn:resolveTheoreticalMbs,classifyConduit,findUsbSpeedMbps,+8
 - browser.py | 5.6K 157L 06-25 | cli; fn:is_browser_running,kill_browser_on_port,get_system_chrome,+1
 - check_config.sh | 1.0K 22L 06-25
-- cluster_exec.py | 3.1K 98L 12-29 | cli; fn:buildParser,main
+- cluster_exec.py | 3.6K 106L 12-29 | cli; fn:isDumbTerminal,buildParser,main
 - cluster_setup.py | 19.5K 507L 12-29 | cli; fn:get_local_ip,is_tailscale_active,get_local_tailscale_ip,+8
 - cluster_status.py | 2.1K 67L 12-28 | cli; fn:buildParser,main
 - compare_config.sh | 1.6K 51L 12-29
@@ -55,11 +56,11 @@ Scope: agent | Listed Files: 371 (4.57M)
 ## agent/bin/legacy (1 files, 8.6K)
 - meta_sync.py | 8.6K 212L 06-25 | cli; fn:get_manifest_files,do_push,do_pull,+1
 
-## agent/docs (11 files, 102.9K)
+## agent/docs (11 files, 103.2K)
 - AGENTS.md | 3.7K 57L 12-29
 - AUDIT_ARGON_P0.md | 5.6K 86L 12-29
 - CHANGELOG.md | 7.4K 165L 12-29
-- CLI.md | 16.3K 344L 12-29
+- CLI.md | 16.5K 356L 12-29
 - CORE.files | 1.2K bin 12-29
 - DECISIONS.md | 14.3K 254L 12-29
 - DESIGN.md | 8.4K 135L 12-29
@@ -527,12 +528,12 @@ Scope: agent | Listed Files: 371 (4.57M)
 ## agent/services/runners/msty (1 files, 888B)
 - index.md | 888B 19L 08-02
 
-## agent/services/runners/ollama (5 files, 24.6K)
+## agent/services/runners/ollama (5 files, 25.8K)
 - .gitignore | 11B 3L 08-04
 - index.md | 1.2K 22L 08-02
 - install.sh | 6.5K 184L 12-29
 - Makefile | 7.2K 151L 12-29
-- pull_models.py | 9.6K 285L 12-29 | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+6
+- pull_models.py | 10.9K 314L 12-29 | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+7
 
 ## agent/services/runners/textgenwebui (1 files, 980B)
 - index.md | 980B 19L 08-02
@@ -703,10 +704,10 @@ Scope: agent | Listed Files: 371 (4.57M)
 - TestNodeOrchestrator.py | 30.8K 739L 12-29 | cli; cls:TestNodeOrchestrator(15m)
 - TestSecretStore.py | 11.7K 273L 12-29 | cli; cls:TestSecretStore(11m)
 
-## agent/tests/python/mxy/agent/hardware (3 files, 16.2K)
+## agent/tests/python/mxy/agent/hardware (3 files, 18.9K)
 - TestComputeNode.py | 6.7K 183L 12-28 | cli; cls:TestComputeNode(6m)
 - TestDevice.py | 2.7K 82L 12-28 | cli; cls:TestDevice(5m)
-- TestHardwareRegistry.py | 6.8K 144L 12-28 | cli; cls:TestHardwareRegistry(7m)
+- TestHardwareRegistry.py | 9.5K 212L 12-29 | cli; cls:TestHardwareRegistry(8m)
 
 ## agent/tests/python/mxy/agent/services (1 files, 7.6K)
 - TestServiceProbe.py | 7.6K 201L 12-29 | cli; cls:TestServiceProbe(8m)

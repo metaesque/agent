@@ -139,6 +139,74 @@ class TestHardwareRegistry(unittest.TestCase):
             self.assertEqual(sorted(mapped.keys()), ["control", "spark1"])
             self.assertEqual(mapped["control"]["name"], "K8 Plus")
 
+    def test_flow_conduitAuditor(self) -> None:
+        """Verify NVMe/USB theoretical scaling, cable downgrades, and 80-col table."""
+        import importlib.util
+
+        aud_path = PROJECT_ROOT / "bin" / "audit_conduits.py"
+        spec = importlib.util.spec_from_file_location("_audit_conduits", aud_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(
+            mod.resolveTheoreticalMbs(
+                "ssd", {"read_speed_gbps": 7.0, "arch": "PCIe 4.0 NVMe"}
+            ),
+            7000.0,
+        )
+        self.assertEqual(
+            mod.resolveTheoreticalMbs(
+                "ssd", {"read_speed_gbps": 16.0, "arch": "USB 3.2 Gen 2x2"}
+            ),
+            2000.0,
+        )
+        self.assertEqual(mod.classifyConduit(39.0, 1050.0, 480), "USB2-CABLE!")
+        self.assertEqual(mod.classifyConduit(440.0, 2000.0, 5000), "5G-HUB-CAP")
+        self.assertEqual(mod.classifyConduit(960.0, 2000.0, 10000), "10G-HOSTCAP")
+        self.assertEqual(
+            mod.classifyConduit(11000.0, 25000.0, 200000, 1500), "MTU1500(44%)"
+        )
+        self.assertEqual(
+            mod.classifyConduit(22500.0, 25000.0, 200000, 9000), "OK (90%)"
+        )
+
+        table = mod.renderConduitTable(
+            [
+                {
+                    "conduit": "cable_dac (QSFP56)",
+                    "path": "s1->s2",
+                    "theo_mbs": 25000.0,
+                    "negotiated": "200G/m9000",
+                    "actual_mbs": 22500.0,
+                    "method": "rdma",
+                    "status": "OK (90%)",
+                },
+                {
+                    "conduit": "t7_1tb_gray",
+                    "path": "control",
+                    "theo_mbs": 1050.0,
+                    "negotiated": "USB 480M",
+                    "actual_mbs": 39.0,
+                    "method": "dd",
+                    "status": "USB2-CABLE!",
+                },
+            ]
+        )
+        self.assertTrue(all(len(ln) <= 80 for ln in table.splitlines()))
+        self.assertTrue("USB2-CABLE!" in table)
+
+        ollama_pull = PROJECT_ROOT / "services" / "runners" / "ollama" / "pull_models.py"
+        ospec = importlib.util.spec_from_file_location("_ollama_dumb", ollama_pull)
+        assert ospec is not None and ospec.loader is not None
+        omod = importlib.util.module_from_spec(ospec)
+        ospec.loader.exec_module(omod)
+        self.assertTrue(omod.isDumbTerminal({"TERM": "dumb"}, isatty=True))
+        self.assertTrue(
+            omod.isDumbTerminal({"TERM": "xterm-256color", "INSIDE_EMACS": "29.4"}, isatty=True)
+        )
+        self.assertFalse(omod.isDumbTerminal({"TERM": "xterm-256color"}, isatty=True))
+
 
 if __name__ == "__main__":
     unittest.main()

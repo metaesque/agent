@@ -71,6 +71,18 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ## 2. CLI Entrypoints (bin/)
 
+### agent/bin/audit_conduits.py
+
+- **Summary:** Zero-CWD cable, NIC, DAC, NVMe, and USB SSD transfer speed auditor.
+- **Invoke:** python3 agent/bin/audit_conduits.py
+- **Options:**
+  - --sample-mb
+  - --skip-disk
+  - --skip-net
+  - --local-only
+  - --json
+  - --json-local
+
 ### agent/bin/browser.py
 
 - **Invoke:** python3 agent/bin/browser.py
