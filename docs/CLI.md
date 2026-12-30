@@ -73,12 +73,14 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ### agent/bin/audit_conduits.py
 
-- **Summary:** Zero-CWD cable, NIC, DAC, NVMe, and USB SSD transfer speed auditor.
+- **Summary:** Zero-CWD cable, switch, router, WAN, USB hub, and SSD speed auditor.
 - **Invoke:** python3 agent/bin/audit_conduits.py
 - **Options:**
   - --sample-mb
+  - --wan-mbps
   - --skip-disk
   - --skip-net
+  - --skip-wan
   - --local-only
   - --json
   - --json-local
@@ -208,7 +210,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/magent.py
 - **Options:**
   - --agent-root - Optional explicit override for the Meta(Agent) project directory.
-  - subcommand - Target subcommand (doctor, secrets, topology, conduits, status, pull, setup, orchestrate, env, todo).
+  - subcommand - Target subcommand (doctor, secrets, topology, harness, conduits, status, pull, setup, orchestrate, env, todo).
   - args - Trailing arguments forwarded to the selected subcommand.
   - --json - Emit machine-readable JSON diagnostics.
   - -r, --recipient - Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).
@@ -221,9 +223,24 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --routing-strategy - Update OpenClaw gateway prompt routing strategy in profile.json.
   - --granularity - Optional semantic routing granularity when using semantic_predictive.
   - --profile - Optional explicit override path for cluster profile.json.
+  - --provider - Target provider id.
+  - --transport - Transport (acp, print, openai_http).
+  - --prompt - Task prompt text.
+  - --model - Optional model override.
+  - --effort - Optional effort override.
+  - --mode - Optional mode override.
+  - --cwd - Optional working directory.
+  - --add-dir - Extra allowed directory.
+  - --sandbox - Enable CLI sandbox flag.
+  - --timeout - Timeout in seconds.
+  - --verify - Run PostRunVerifier after success.
+  - --changed-file - Workspace-relative file to verify.
 - **Subcommands:**
   - **backup** - Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.
   - **restore** - Decrypt secrets.age back into mode 0600 SecretStore scopes.
+  - **doctor** - Inspect CLI and local-farm readiness.
+  - **list** - List available providers and transports.
+  - **run** - Execute one bounded harness task.
 
 ### agent/bin/newcode.py
 

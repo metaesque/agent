@@ -284,22 +284,24 @@ def copyFromPeerCache(
     )
     if src_dir is None:
         return False
-    src_files = sorted(
-        p for p in src_dir.rglob("*") if p.is_file() and not p.name.endswith(".part")
+    payload_files = sorted(
+        p
+        for p in src_dir.rglob("*")
+        if p.is_file()
+        and p.name != ".complete_sha"
+        and not p.name.endswith(".part")
     )
-    grand_tot = sum(p.stat().st_size for p in src_files)
+    grand_tot = sum(p.stat().st_size for p in payload_files)
     print(
         f"[Peer Sync] Mirroring {repo_id} ({formatBytes(grand_tot)}, "
-        f"{len(src_files)} files) from {src_dir}...",
+        f"{len(payload_files)} files) from {src_dir}...",
         flush=True,
     )
-    cum_done = 0
-    for idx, spath in enumerate(src_files, 1):
+    for idx, spath in enumerate(payload_files, 1):
         rel = spath.relative_to(src_dir)
         dpath = dest_dir / rel
         fsize = spath.stat().st_size
         if dpath.is_file() and dpath.stat().st_size == fsize:
-            cum_done += fsize
             continue
         dpath.parent.mkdir(parents=True, exist_ok=True)
         part = dpath.with_name(dpath.name + ".part")
@@ -318,21 +320,24 @@ def copyFromPeerCache(
                     last_log = now
                     mbs = (copied / (1024**2)) / max(0.05, now - t0)
                     print(
-                        f"  [{idx:02d}/{len(src_files):02d}] {rel}: "
+                        f"  [{idx:02d}/{len(payload_files):02d}] {rel}: "
                         f"{formatBytes(copied)} / {formatBytes(fsize)} | "
                         f"{mbs:.1f} MB/s",
                         flush=True,
                     )
         part.replace(dpath)
-        cum_done += fsize
         dt = max(0.05, time.time() - t0)
         if fsize >= 1024 * 1024:
             print(
-                f"  [OK {idx:02d}/{len(src_files):02d}] {rel} "
+                f"  [OK {idx:02d}/{len(payload_files):02d}] {rel} "
                 f"({formatBytes(fsize)}) copied in {dt:.1f}s "
                 f"({(fsize / (1024**2)) / dt:.1f} MB/s)",
                 flush=True,
             )
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    (dest_dir / ".complete_sha").write_text(
+        (src_dir / ".complete_sha").read_text(encoding="utf-8"), encoding="utf-8"
+    )
     return True
 
 
@@ -422,8 +427,21 @@ def pullHfModel(
     peer_roots: Optional[Sequence[Path]] = None,
     log_interval: float = 3.0,
 ) -> Path:
-    """Stage repo_id under hf_root/hub_local/<repo_id> via peer mirror or WAN."""
+    """Stage repo_id under hf_root/hub_local/<repo_id> via local, peer, or WAN."""
     dest_dir = hf_root / "hub_local" / repo_id
+    stamp = dest_dir / ".complete_sha"
+    if (
+        stamp.is_file()
+        and (dest_dir / "config.json").is_file()
+        and not any(dest_dir.rglob("*.part"))
+    ):
+        sha_local = stamp.read_text(encoding="utf-8").strip()[:8]
+        print(
+            f"[HF] {repo_id}@{sha_local} already staged locally at {dest_dir}.",
+            flush=True,
+        )
+        return dest_dir
+
     candidates = (
         list(peer_roots)
         if peer_roots is not None
@@ -438,23 +456,6 @@ def pullHfModel(
 
     sha, files = fetchHfManifest(repo_id, token=token)
     grand_tot = sum(sz for _, sz in files)
-    stamp = dest_dir / ".complete_sha"
-    if (
-        stamp.is_file()
-        and stamp.read_text(encoding="utf-8").strip() == sha
-        and all(
-            (dest_dir / rn).is_file()
-            and (sz == 0 or (dest_dir / rn).stat().st_size == sz)
-            for rn, sz in files
-        )
-    ):
-        print(
-            f"[HF] {repo_id} ({formatBytes(grand_tot)}, {len(files)} files) "
-            f"already verified at {dest_dir}.",
-            flush=True,
-        )
-        return dest_dir
-
     print(
         f"[HF] Staging {repo_id}@{sha[:8]} ({len(files)} files, "
         f"{formatBytes(grand_tot)}) -> {dest_dir}",

@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-29 20:14:19. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 21:20:38. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -121,6 +121,20 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - loadDevices(self) -> Dict[str, Device] - Instantiate typed Device and ComputeNode objects for all records.
   - findNode(self, host_or_uid: str) -> Optional[Device] - Match a device by UID, name, or short hostname case-insensitively.
   - mapProfileNodes(self, profile_nodes: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]] - Cross-reference profile.json nodes against static hardware JSON records.
+
+### agent/lib/python/mxy/agent/services/HarnessService.py (247 lines, 10,225 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
+
+- Summary: Agent-level execution harness service resolving farm endpoints and secrets.
+- WMC Imports: mxy.agent (core), mxy.core (harness), mxy.core (log)
+- Class HarnessService - Wires mxy.core.harness to HostPaths state dotenvs and 0600 SecretStore.
+  - __init__(self, agent_root: Optional[str | Path] = None, secrets_dir: Optional[str | Path] = None, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, endpoint: Optional[str] = None, api_key: Optional[str] = None, which_fn: Optional[Any] = None, runner: Optional[Any] = None, sdk_loader: Optional[Any] = None, http_opener: Optional[Any] = None) -> None - Bind agent root, isolated secret store, and injectable harness seams.
+  - resolveFarmConfig(self) -> Dict[str, Any] - Return secret-free LiteLLM farm endpoint and credential readiness.
+  - buildRunner(self) -> Any - Return cached or freshly constructed mxy.core.harness.HarnessRunner.
+  - listProviders(self) -> List[Dict[str, Any]] - Return readiness rows across CLI and local-farm harness providers.
+  - doctor(self) -> Dict[str, Any] - Return full provider readiness and secret-free farm diagnostics.
+  - runTask(self, request: Mapping[str, Any]) -> Dict[str, Any] - Execute one vendor-neutral harness request through HarnessRunner.
+  - formatProvidersTable(cls, rows: Sequence[Mapping[str, Any]], max_width: int = DEFAULT_TABLE_WIDTH) -> str - Render provider readiness rows as a <= 80-column TextTable string.
+  - formatDoctorText(cls, report: Mapping[str, Any], max_width: int = DEFAULT_TABLE_WIDTH) -> str - Format doctor verdict, farm summary, and provider table at <= 80 cols.
 
 ### agent/lib/python/mxy/agent/services/ServiceProbe.py (204 lines, 7,799 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestServiceProbe.py))
 

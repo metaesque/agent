@@ -207,6 +207,84 @@ class TestHardwareRegistry(unittest.TestCase):
         )
         self.assertFalse(omod.isDumbTerminal({"TERM": "xterm-256color"}, isatty=True))
 
+    def test_flow_conduitAuditor(self) -> None:
+        """Verify TextTable MB/s group header, 2.5GbE format, and USB hub audit."""
+        import importlib.util
+
+        aud_path = PROJECT_ROOT / "bin" / "audit_conduits.py"
+        spec = importlib.util.spec_from_file_location("_audit_conduits", aud_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(mod.formatNegotiated(2500, "net"), "2.5GbE")
+        self.assertEqual(mod.formatNegotiated(10000, "net"), "10GbE")
+        self.assertEqual(mod.formatNegotiated(200000, "dac", 1500), "200G/m1500")
+        self.assertEqual(
+            mod.resolveTheoreticalMbs(
+                "ssd", {"read_speed_gbps": 7.0, "arch": "PCIe 4.0 NVMe"}
+            ),
+            7000.0,
+        )
+        self.assertEqual(
+            mod.resolveTheoreticalMbs(
+                "ssd", {"read_speed_gbps": 16.0, "arch": "USB 3.2 Gen 2x2"}
+            ),
+            2000.0,
+        )
+        self.assertEqual(mod.classifyConduit(39.0, 1050.0, 480), "USB2-CABLE!")
+        self.assertEqual(mod.classifyConduit(440.0, 2000.0, 5000), "5G-HUB-CAP")
+        self.assertEqual(mod.classifyConduit(960.0, 2000.0, 10000), "10G-HOSTCAP")
+        self.assertEqual(
+            mod.classifyConduit(11000.0, 25000.0, 200000, 1500), "MTU1500(44%)"
+        )
+        self.assertEqual(
+            mod.classifyConduit(22500.0, 25000.0, 200000, 9000), "OK (90%)"
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            usb_dir = Path(td).resolve()
+            for bus_p, spd in (("1-2", "480"), ("2-2", "10000"), ("1-4", "480")):
+                d = usb_dir / bus_p
+                d.mkdir()
+                (d / "bDeviceClass").write_text("09\n", encoding="utf-8")
+                (d / "speed").write_text(f"{spd}\n", encoding="utf-8")
+            hubs = mod.probeLocalUsbHubs(usb_dir)
+            self.assertEqual(
+                hubs,
+                [
+                    {"port": "2", "speed_mbps": 10000},
+                    {"port": "4", "speed_mbps": 480},
+                ],
+            )
+
+        table = mod.renderConduitTable(
+            [
+                {
+                    "conduit": "cable_dac (QSFP56)",
+                    "path": "s1->s2",
+                    "theo_mbs": 25000.0,
+                    "negotiated": "200G/m9000",
+                    "actual_mbs": 22500.0,
+                    "method": "rdma",
+                    "status": "OK (90%)",
+                },
+                {
+                    "conduit": "t7_1tb_gray",
+                    "path": "control/hub",
+                    "theo_mbs": 1050.0,
+                    "negotiated": "USB 480M",
+                    "actual_mbs": 39.0,
+                    "method": "dd",
+                    "status": "USB2-CABLE!",
+                },
+            ]
+        )
+        lines = table.splitlines()
+        self.assertTrue("--- MB/s ---" in lines[1])
+        self.assertTrue(all(len(ln) <= 80 for ln in lines))
+        self.assertTrue("USB2-CABLE!" in table)
+
 
 if __name__ == "__main__":
     unittest.main()

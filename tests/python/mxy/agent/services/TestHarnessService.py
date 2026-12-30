@@ -1,0 +1,171 @@
+"""Unit tests for mxy.agent.services.HarnessService."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from typing import Any, Dict, Mapping
+
+PROJECT_ROOT = Path(__file__).resolve().parents[5]
+PROJECTS_ROOT = PROJECT_ROOT.parent
+for _lib in (
+    PROJECT_ROOT / "lib" / "python",
+    PROJECTS_ROOT / "core" / "lib" / "python",
+):
+    if _lib.is_dir() and str(_lib) not in sys.path:
+        sys.path.insert(0, str(_lib))
+
+from mxy.agent import core  # SecretStore  # noqa: E402
+from mxy.agent import services  # HarnessService  # noqa: E402
+
+
+class _FakeRunner:
+    """Offline HarnessRunner double for HarnessService delegation tests."""
+
+    def __init__(self) -> None:
+        self.last_request: Dict[str, Any] = {}
+
+    def listProviders(self) -> list[Dict[str, Any]]:
+        return [
+            {
+                "id": "agy",
+                "ready": True,
+                "available_transports": ["acp", "print"],
+                "binary_path": "/opt/homebrew/bin/agy",
+                "reason": "Installed",
+            },
+            {
+                "id": "local_farm",
+                "ready": True,
+                "available_transports": ["openai_http"],
+                "endpoint": "http://100.64.0.10:4000/v1",
+                "reason": "OpenAI HTTP fallback ready",
+            },
+        ]
+
+    def doctor(self) -> Dict[str, Any]:
+        provs = self.listProviders()
+        return {
+            "ok": True,
+            "ready_count": 2,
+            "total_count": 2,
+            "ready_providers": ["agy", "local_farm"],
+            "providers": provs,
+            "farm": {"endpoint": "http://100.64.0.10:4000/v1", "has_api_key": True},
+        }
+
+    def runTask(self, request: Mapping[str, Any]) -> Dict[str, Any]:
+        self.last_request = dict(request)
+        return {
+            "ok": True,
+            "provider": str(request.get("provider") or "agy"),
+            "transport": str(request.get("transport") or "print"),
+            "output": "task-ok",
+            "exit_code": 0,
+        }
+
+
+class TestHarnessService(unittest.TestCase):
+    """Verify state dotenv resolution, 0600 secrets, table width, and delegation."""
+
+    @staticmethod
+    def _scaffold(base: Path) -> tuple[Path, Path, Path]:
+        """Build synthetic nested agent_root, state/agent, and 0600 secrets dir."""
+        parent = base / "mc_umbrella"
+        agent_root = parent / "workspace" / "src" / "projects" / "agent"
+        (agent_root / "services" / "proxies" / "litellm").mkdir(parents=True)
+        (agent_root.parent / "core" / "lib" / "python").mkdir(parents=True)
+        state_dir = parent / "state" / "agent"
+        (state_dir / "services" / "proxies" / "litellm").mkdir(parents=True)
+        sec_dir = base / "home" / ".config" / "mxy" / "agent"
+        return agent_root, state_dir, sec_dir
+
+    def test_resolveFarmConfig_state(self) -> None:
+        """Resolve MESH_BIND_IP:4000/v1 and ACTIVE_PROXY_KEY without leaking key."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / ".env.cluster").write_text(
+                "MESH_BIND_IP=100.101.10.5\n", encoding="utf-8"
+            )
+            store = core.SecretStore(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            store.saveScope(
+                agent_root / "services" / "proxies" / "litellm",
+                {"ACTIVE_PROXY_KEY": "sk-secret-999"},
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={},
+                sdk_loader=lambda: None,
+                which_fn=lambda name: "/opt/homebrew/bin/agy" if name == "agy" else None,
+            )
+            cfg = svc.resolveFarmConfig()
+            self.assertEqual(cfg["endpoint"], "http://100.101.10.5:4000/v1")
+            self.assertEqual(cfg["endpoint_source"], "state:MESH_BIND_IP")
+            self.assertTrue(cfg["has_api_key"])
+            self.assertFalse("sk-secret-999" in json.dumps(cfg))
+
+            doc = svc.doctor()
+            self.assertTrue(doc["ok"])
+            self.assertTrue("local_farm" in doc["ready_providers"])
+            self.assertFalse("sk-secret-999" in json.dumps(doc))
+
+    def test_formatProvidersTable_width(self) -> None:
+        """Keep rendered TextTable lines strictly within 80 columns."""
+        rows = [
+            {
+                "id": "local_farm",
+                "ready": True,
+                "available_transports": ["openai_http"],
+                "endpoint": "http://100.101.10.5:4000/v1/very/long/endpoint/path/for/clamping",
+            },
+            {
+                "id": "claude",
+                "ready": False,
+                "available_transports": [],
+                "reason": "Binary not on PATH (claude)",
+            },
+        ]
+        rendered = services.HarnessService.formatProvidersTable(rows, max_width=80)
+        lines = rendered.splitlines()
+        self.assertGreaterEqual(len(lines), 4)
+        for line in lines:
+            self.assertLessEqual(len(line), 80, line)
+
+    def test_formatDoctorText(self) -> None:
+        """Render doctor header and provider table with secret-free key status."""
+        fake = _FakeRunner()
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, _state, sec_dir = self._scaffold(Path(td).resolve())
+            svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={},
+                runner=fake,
+            )
+            text = svc.formatDoctorText(svc.doctor(), max_width=80)
+            self.assertTrue("[OK] Meta(Agent) Harness Doctor" in text)
+            self.assertTrue("farm_api_key" in text)
+
+    def test_runTask_delegate(self) -> None:
+        """Forward normalized execution requests to the bound HarnessRunner."""
+        fake = _FakeRunner()
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, _state, sec_dir = self._scaffold(Path(td).resolve())
+            svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={},
+                runner=fake,
+            )
+            res = svc.runTask({"provider": "agy", "transport": "print", "prompt": "Hi"})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["output"], "task-ok")
+            self.assertEqual(fake.last_request["prompt"], "Hi")
+
+
+if __name__ == "__main__":
+    unittest.main()

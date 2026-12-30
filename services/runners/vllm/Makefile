@@ -6,6 +6,19 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
+define load_vllm_env
+eval "$$($(SYS_PYTHON) -c 'import pathlib,shlex,sys
+for arg in sys.argv[1:]:
+ p=pathlib.Path(arg)
+ if not p.is_file(): continue
+ for raw in p.read_text(encoding="utf-8",errors="replace").splitlines():
+  s=raw.strip()
+  if s and not s.startswith("#") and "=" in s:
+   k,v=s.split("=",1); k=k.strip()
+   if k.isidentifier(): print(f"export {k}={shlex.quote(v.strip())}")
+' "$(AGENT_STATE_DIR)/.env" "$(AGENT_STATE_DIR)/.env.cluster" "$(SERVICE_ENV_FILE)")"
+endef
+
 .PHONY: models wait-api pull-image pull-models
 
 pre-up:
@@ -19,11 +32,7 @@ pull-models:
 	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --models-only "$(FRAMEWORK_ROOT)"
 
 models:
-	@set -a; \
-	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
-	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
-	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
-	set +a; \
+	@$(load_vllm_env); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	NNODES="$${VLLM_NNODES:-1}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \
@@ -45,16 +54,18 @@ models:
 	fi
 
 wait-api:
-	@set -a; \
-	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
-	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
-	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
-	set +a; \
+	@$(load_vllm_env); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
+		sleep 6; \
 		STATUS=$$(docker inspect --format="{{.State.Status}}" $(SERVICE_NAME) 2>/dev/null || echo "missing"); \
-		echo "[$(SERVICE_NAME)] Worker rank $$RANK container status: $$STATUS"; \
-		[ "$$STATUS" = "running" ]; \
+		RESTARTS=$$(docker inspect --format="{{.RestartCount}}" $(SERVICE_NAME) 2>/dev/null || echo "99"); \
+		echo "[$(SERVICE_NAME)] Worker rank $$RANK status=$$STATUS restarts=$$RESTARTS"; \
+		if [ "$$STATUS" != "running" ] || [ "$$RESTARTS" != "0" ]; then \
+			echo "FATAL: [$(SERVICE_NAME)] Worker rank $$RANK failed startup."; \
+			docker logs --tail 40 $(SERVICE_NAME) || true; \
+			exit 1; \
+		fi; \
 	else \
 		PORT_VAL="$${VLLM_PORT:-8000}"; \
 		PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \
@@ -66,8 +77,9 @@ wait-api:
 				exit 0; \
 			fi; \
 			RUNNING=$$(docker inspect --format="{{.State.Status}}" $(SERVICE_NAME) 2>/dev/null || echo "missing"); \
-			if [ "$$RUNNING" != "running" ]; then \
-				echo "FATAL: [$(SERVICE_NAME)] Container exited (State: $$RUNNING)."; \
+			RESTARTS=$$(docker inspect --format="{{.RestartCount}}" $(SERVICE_NAME) 2>/dev/null || echo "0"); \
+			if [ "$$RUNNING" != "running" ] || [ "$$RESTARTS" != "0" ]; then \
+				echo "FATAL: [$(SERVICE_NAME)] Container exited or restarted (State: $$RUNNING, Restarts: $$RESTARTS)."; \
 				docker logs --tail 40 $(SERVICE_NAME) || true; \
 				exit 1; \
 			fi; \
@@ -76,15 +88,12 @@ wait-api:
 			attempt=$$((attempt + 1)); \
 		done; \
 		echo "FATAL: [$(SERVICE_NAME)] Timed out waiting for /health on $$PROBE_IP:$$PORT_VAL."; \
+		docker logs --tail 40 $(SERVICE_NAME) || true; \
 		exit 1; \
 	fi
 
 post-check-status:
-	@set -a; \
-	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
-	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
-	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
-	set +a; \
+	@$(load_vllm_env); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \
 	PROBE_IP="$${VLLM_API_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \

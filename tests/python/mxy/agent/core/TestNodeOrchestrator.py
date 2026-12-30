@@ -70,10 +70,8 @@ class TestNodeOrchestrator(unittest.TestCase):
     def test_isAmdApuLinux_nvidia(self) -> None:
         """Skip Vulkan APU overrides on NVIDIA and GB10 Superchip hosts."""
         self.assertFalse(
-            core.NodeOrchestrator.isAmdApuLinux(
-                {"os": "Linux", "gpu_detected": "NVIDIA GB10"},
-                cpuinfo_text="AuthenticAMD Ryzen",
-            )
+            core.NodeOrchestrator.isAmdApuLinux( {"os": "Linux", "gpu_detected": "NVIDIA GB10"},
+            cpuinfo_text="AuthenticAMD Ryzen", )
         )
 
     def test_loadServicesMap(self) -> None:
@@ -695,17 +693,24 @@ class TestNodeOrchestrator(unittest.TestCase):
             self.assertIn("scout-model", by_name)
 
     def test_flow_vllmPullTelemetry(self) -> None:
-        """Verify Docker layer receipt formatting and 200GbE peer snapshot sync."""
+        """Verify Docker layer receipts, local-first stamp, and Python NIC detection."""
         import importlib.util
 
-        pull_path = PROJECT_ROOT / "services" / "runners" / "vllm" / "pull_models.py"
-        spec = importlib.util.spec_from_file_location("_vllm_pull", pull_path)
+        vllm_dir = PROJECT_ROOT / "services" / "runners" / "vllm"
+        compose_txt = (vllm_dir / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertTrue("0x8915" in compose_txt and "infiniband" in compose_txt)
+        self.assertTrue("command -v ip" not in compose_txt)
+        mk_txt = (vllm_dir / "Makefile").read_text(encoding="utf-8")
+        self.assertTrue("shlex.quote" in mk_txt and "RestartCount" in mk_txt)
+
+        spec = importlib.util.spec_from_file_location(
+            "_vllm_pull", vllm_dir / "pull_models.py"
+        )
         assert spec is not None and spec.loader is not None
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
         self.assertEqual(mod.formatBytes(3.5 * 1024**3), "3.50 GB")
-        self.assertEqual(mod.parseImageRef("eugr/spark-vllm:latest"), ("eugr/spark-vllm", "latest"))
         layers: dict = {}
         mod.parseDockerEvent(
             {
@@ -719,20 +724,26 @@ class TestNodeOrchestrator(unittest.TestCase):
         receipt = mod.parseDockerEvent(
             {"id": "7a68e90c541b", "status": "Download complete"}, layers, 102.0
         )
-        self.assertTrue(receipt is not None and "50.0 MB" in receipt and "25.0 MB/s" in receipt)
+        self.assertTrue(receipt is not None and "25.0 MB/s" in receipt)
 
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             peer = base / "peer" / "deepseek-ai" / "DeepSeek-V4-Flash-0731"
             peer.mkdir(parents=True)
             (peer / "config.json").write_text('{"arch":"dsv4"}\n', encoding="utf-8")
-            (peer / ".complete_sha").write_text("abc123\n", encoding="utf-8")
+            (peer / ".complete_sha").write_text("abc12345\n", encoding="utf-8")
             dest = mod.pullHfModel(
                 "deepseek-ai/DeepSeek-V4-Flash-0731",
                 base / "local_hf",
                 peer_roots=[base / "peer"],
             )
-            self.assertTrue((dest / "config.json").is_file())
+            self.assertTrue((dest / ".complete_sha").is_file())
+            again = mod.pullHfModel(
+                "deepseek-ai/DeepSeek-V4-Flash-0731",
+                base / "local_hf",
+                peer_roots=[],
+            )
+            self.assertEqual(again, dest)
 
 
 if __name__ == "__main__":

@@ -66,6 +66,7 @@ def buildParser() -> argparse.ArgumentParser:
         "  doctor        Inspect zero-CWD HostPaths, secrets root, and node state.",
         "  secrets       Encrypt or restore mode 0600 SecretStore scopes via age.",
         "  topology      Reconcile compute runner delegation and routing in profile.json.",
+        "  harness       Inspect and execute vendor-neutral CLI and local-farm drivers.",
     ]
     for sub_name, (_script, summary_txt) in SUBCOMMAND_SCRIPTS.items():
         lines.append(f"  {sub_name:<12}  {summary_txt}")
@@ -86,8 +87,8 @@ def buildParser() -> argparse.ArgumentParser:
         default=None,
         metavar="SUBCOMMAND",
         help=(
-            "Target subcommand (doctor, secrets, topology, conduits, status, "
-            "pull, setup, orchestrate, env, todo)."
+            "Target subcommand (doctor, secrets, topology, harness, conduits, "
+            "status, pull, setup, orchestrate, env, todo)."
         ),
     )
     parser.add_argument(
@@ -369,6 +370,90 @@ def runTopology(agent_root: Path, argv: Sequence[str]) -> int:
             print(f"  {host:<16} : runner={r_spec}")
     return 0
 
+def buildHarnessParser() -> argparse.ArgumentParser:
+    """Build zero-CWD argument parser for magent harness doctor, list, and run."""
+    hp = argparse.ArgumentParser(
+        prog="magent harness",
+        description="Inspect providers and run vendor-neutral execution harness tasks.",
+    )
+    sub = hp.add_subparsers(dest="action", required=True)
+
+    d_cmd = sub.add_parser("doctor", help="Inspect CLI and local-farm readiness.")
+    d_cmd.add_argument("--json", action="store_true", help="Emit JSON diagnostics.")
+
+    l_cmd = sub.add_parser("list", help="List available providers and transports.")
+    l_cmd.add_argument("--json", action="store_true", help="Emit JSON provider rows.")
+
+    r_cmd = sub.add_parser("run", help="Execute one bounded harness task.")
+    r_cmd.add_argument("--provider", default="agy", help="Target provider id.")
+    r_cmd.add_argument("--transport", default=None, help="Transport (acp, print, openai_http).")
+    r_cmd.add_argument("--prompt", required=True, help="Task prompt text.")
+    r_cmd.add_argument("--model", default=None, help="Optional model override.")
+    r_cmd.add_argument("--effort", default=None, help="Optional effort override.")
+    r_cmd.add_argument("--mode", default=None, help="Optional mode override.")
+    r_cmd.add_argument("--cwd", default=None, help="Optional working directory.")
+    r_cmd.add_argument("--add-dir", action="append", default=[], help="Extra allowed directory.")
+    r_cmd.add_argument("--sandbox", action="store_true", help="Enable CLI sandbox flag.")
+    r_cmd.add_argument("--timeout", type=float, default=120.0, help="Timeout in seconds.")
+    r_cmd.add_argument("--verify", action="store_true", help="Run PostRunVerifier after success.")
+    r_cmd.add_argument(
+        "--changed-file", action="append", default=[], help="Workspace-relative file to verify."
+    )
+    r_cmd.add_argument("--json", action="store_true", help="Emit JSON result payload.")
+    return hp
+
+
+def runHarness(agent_root: Path, argv: Sequence[str]) -> int:
+    """Execute magent harness doctor, list, or run subcommands."""
+    from mxy.agent import services  # HarnessService
+
+    hp = buildHarnessParser()
+    if not argv or argv[0] in ("-h", "--help"):
+        hp.print_help()
+        return 0
+    parsed = hp.parse_args(list(argv))
+    svc = services.HarnessService(agent_root=agent_root)
+    if parsed.action == "doctor":
+        report = svc.doctor()
+        if parsed.json:
+            print(json.dumps(report, indent=2))
+        else:
+            print(svc.formatDoctorText(report, max_width=80))
+        return 0 if report.get("ok") else 1
+    if parsed.action == "list":
+        rows = svc.listProviders()
+        if parsed.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            print(svc.formatProvidersTable(rows, max_width=80))
+        return 0
+    req = {
+        "provider": parsed.provider,
+        "transport": parsed.transport,
+        "prompt": parsed.prompt,
+        "model": parsed.model,
+        "effort": parsed.effort,
+        "mode": parsed.mode,
+        "cwd": parsed.cwd,
+        "add_dirs": list(parsed.add_dir or ()),
+        "sandbox": bool(parsed.sandbox),
+        "timeout_sec": float(parsed.timeout),
+        "verify": bool(parsed.verify),
+        "changed_files": list(parsed.changed_file or ()),
+    }
+    try:
+        res = svc.runTask(req)
+    except ValueError as exc:
+        sys.stderr.write(f"FATAL: {exc}\n")
+        return 2
+    if parsed.json:
+        print(json.dumps(res, indent=2))
+    elif res.get("ok"):
+        print(res.get("output") or "")
+    else:
+        sys.stderr.write(f"ERROR: {res.get('error') or 'harness task failed'}\n")
+    return 0 if res.get("ok") else 1
+
 def dispatchScript(
     agent_root: Path, subcommand: str, forwarded: Sequence[str]
 ) -> int:
@@ -450,6 +535,8 @@ def runCli(argv: Optional[Sequence[str]] = None) -> int:
         return runSecrets(agent_root, forwarded)
     if subcommand == "topology":
         return runTopology(agent_root, forwarded)
+    if subcommand == "harness":
+        return runHarness(agent_root, forwarded)
     if subcommand in SUBCOMMAND_SCRIPTS:
         return dispatchScript(agent_root, subcommand, forwarded)
     sys.stderr.write(

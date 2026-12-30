@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Zero-CWD cable, NIC, DAC, NVMe, and USB SSD transfer speed auditor."""
+"""Zero-CWD cable, switch, router, WAN, USB hub, and SSD speed auditor."""
 
 import argparse
 import getpass
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import socket
 import subprocess
 import sys
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+import urllib.request
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _AGENT_ROOT = _SCRIPT_DIR.parent
@@ -23,6 +25,22 @@ for _py_dir in (
         sys.path.insert(0, str(_py_dir))
 
 from mxy.agent import core, hardware  # HardwareRegistry, HostPaths  # noqa: E402
+from mxy.core import log  # ProgressColumn, TextTable  # noqa: E402
+
+
+def formatNegotiated(
+    speed_mbps: Optional[int], kind: str = "net", mtu: Optional[int] = None
+) -> str:
+    """Format physical-layer negotiated link speed for 10-char table cells."""
+    if kind == "usb":
+        return f"USB {speed_mbps}M" if speed_mbps else "USB"
+    if kind == "dac":
+        return f"{(speed_mbps or 200000) // 1000}G/m{mtu or 1500}"
+    if speed_mbps and speed_mbps >= 1000:
+        gbps = speed_mbps / 1000.0
+        lbl = str(int(gbps)) if gbps.is_integer() else f"{gbps:.1f}"
+        return f"{lbl}GbE"
+    return f"{speed_mbps or '?'}M"
 
 
 def resolveTheoreticalMbs(kind: str, spec: Mapping[str, Any]) -> float:
@@ -69,23 +87,61 @@ def classifyConduit(
     return f"SLOW ({pct}%)"
 
 
-def findUsbSpeedMbps(sys_block_dir: Path) -> Optional[int]:
-    """Walk Linux sysfs block device ancestors to read negotiated USB Mb/s."""
+def inspectUsbAncestry(sys_block_dir: Path) -> Tuple[Optional[int], bool]:
+    """Return negotiated USB Mb/s and True when attached via an external hub."""
     dev_link = sys_block_dir / "device"
     if not dev_link.exists():
-        return None
-    cur = dev_link.resolve()
-    for cand in (cur, *cur.parents):
-        spd_file = cand / "speed"
-        if spd_file.is_file():
+        return None, False
+    chain = (dev_link.resolve(), *dev_link.resolve().parents)
+    usb_spd: Optional[int] = None
+    leaf_usb: Optional[Path] = None
+    via_hub = False
+    for cand in chain:
+        if usb_spd is None and (cand / "speed").is_file():
             try:
-                raw = spd_file.read_text(encoding="utf-8").strip()
-                val = int(float(raw))
+                val = int(float((cand / "speed").read_text("utf-8").strip()))
                 if val > 0:
-                    return val
+                    usb_spd, leaf_usb = val, cand
             except (OSError, ValueError):
+                pass
+        elif (
+            leaf_usb is not None
+            and not cand.name.startswith("usb")
+            and (cand / "bDeviceClass").is_file()
+        ):
+            try:
+                if (cand / "bDeviceClass").read_text("utf-8").strip() == "09":
+                    via_hub = True
+            except OSError:
+                pass
+    return usb_spd, via_hub
+
+
+def probeLocalUsbHubs(
+    usb_root: Path = Path("/sys/bus/usb/devices"),
+) -> List[Dict[str, Any]]:
+    """Discover external USB hubs, collapsing USB2/USB3 companion hub nodes."""
+    if not usb_root.is_dir():
+        return []
+    by_port: Dict[str, int] = {}
+    for entry in sorted(usb_root.iterdir()):
+        name = entry.name
+        if name.startswith("usb") or ":" in name or "-" not in name:
+            continue
+        cls_f = entry / "bDeviceClass"
+        spd_f = entry / "speed"
+        if not cls_f.is_file() or not spd_f.is_file():
+            continue
+        try:
+            if cls_f.read_text("utf-8").strip() != "09":
                 continue
-    return None
+            spd = int(float(spd_f.read_text("utf-8").strip()))
+        except (OSError, ValueError):
+            continue
+        port_key = name.split("-", 1)[1]
+        if spd > by_port.get(port_key, 0):
+            by_port[port_key] = spd
+    return [{"port": k, "speed_mbps": by_port[k]} for k in sorted(by_port)]
 
 
 def measureBlockReadMbs(dev_path: str, sample_mb: int) -> Optional[float]:
@@ -93,7 +149,6 @@ def measureBlockReadMbs(dev_path: str, sample_mb: int) -> Optional[float]:
     if sample_mb <= 0 or not dev_path.startswith("/dev/"):
         return None
     blocks = max(1, sample_mb // 16)
-    bytes_read = blocks * 16 * 1024 * 1024
     cmd = [
         "sudo",
         "-n",
@@ -110,12 +165,12 @@ def measureBlockReadMbs(dev_path: str, sample_mb: int) -> Optional[float]:
     dt = time.monotonic() - t0
     if res.returncode != 0 or dt <= 0.005:
         return None
-    return (bytes_read / 1_000_000.0) / dt
+    return ((blocks * 16 * 1024 * 1024) / 1_000_000.0) / dt
 
 
-def probeLocalNics() -> List[Dict[str, Any]]:
-    """Inspect active Linux network interfaces, speeds, MTUs, and IPv4s."""
-    skip = ("lo", "docker", "br-", "veth")
+def probeLocalNics() -> Tuple[List[Dict[str, Any]], Optional[Dict[str, str]]]:
+    """Inspect IPv4-addressed Linux NICs and default router gateway route."""
+    skip = ("lo", "docker", "br-", "veth", "tailscale")
     ip_map: Dict[str, List[str]] = {}
     ip_res = subprocess.run(
         ["ip", "-o", "-4", "addr", "show"],
@@ -123,88 +178,127 @@ def probeLocalNics() -> List[Dict[str, Any]]:
         text=True,
         check=False,
     )
-    if ip_res.returncode == 0:
-        for line in ip_res.stdout.splitlines():
-            parts = line.split()
-            if len(parts) >= 4:
-                ip_map.setdefault(parts[1], []).append(parts[3].split("/")[0])
+    for line in ip_res.stdout.splitlines() if ip_res.returncode == 0 else []:
+        parts = line.split()
+        if len(parts) >= 4:
+            ip_map.setdefault(parts[1], []).append(parts[3].split("/")[0])
+
+    gw_info: Optional[Dict[str, str]] = None
+    rt_res = subprocess.run(
+        ["ip", "route", "show", "default"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if rt_res.returncode == 0 and rt_res.stdout.strip():
+        toks = rt_res.stdout.splitlines()[0].split()
+        if "via" in toks and "dev" in toks:
+            gw_info = {
+                "gw_ip": toks[toks.index("via") + 1],
+                "iface": toks[toks.index("dev") + 1],
+            }
 
     nics: List[Dict[str, Any]] = []
     net_root = Path("/sys/class/net")
-    if not net_root.is_dir():
-        return nics
-    for entry in sorted(net_root.iterdir()):
+    for entry in sorted(net_root.iterdir()) if net_root.is_dir() else []:
         name = entry.name
-        if name == "lo" or name.startswith(skip):
-            continue
         ips = ip_map.get(name, [])
-        try:
-            state = (entry / "operstate").read_text(encoding="utf-8").strip()
-        except OSError:
-            state = "unknown"
-        if state != "up" and not ips:
+        if not ips or name == "lo" or name.startswith(skip):
             continue
-        speed: Optional[int] = None
-        mtu: Optional[int] = None
+        vals: Dict[str, Optional[int]] = {"speed": None, "mtu": None}
         for attr in ("speed", "mtu"):
             try:
-                val = int((entry / attr).read_text(encoding="utf-8").strip())
-                if val > 0:
-                    if attr == "speed":
-                        speed = val
-                    else:
-                        mtu = val
+                v = int((entry / attr).read_text("utf-8").strip())
+                if v > 0:
+                    vals[attr] = v
             except (OSError, ValueError):
                 pass
-        nics.append({"iface": name, "speed_mbps": speed, "mtu": mtu, "ips": ips})
-    return nics
+        nics.append(
+            {"iface": name, "speed_mbps": vals["speed"], "mtu": vals["mtu"], "ips": ips}
+        )
+    return nics, gw_info
 
 
 def probeLocalStorage(
     sample_mb: int, skip_bench: bool = False
 ) -> List[Dict[str, Any]]:
-    """Inspect local NVMe and USB block mounts, negotiated USB rates, and MB/s."""
+    """Inspect local NVMe/LVM and USB mounts, hub ancestry, and direct MB/s."""
     res = subprocess.run(
-        ["lsblk", "-J", "-o", "NAME,UUID,MOUNTPOINT,TRAN,PKNAME"],
+        ["lsblk", "-p", "-J", "-o", "NAME,KNAME,UUID,MOUNTPOINT,TRAN,PKNAME"],
         capture_output=True,
         text=True,
         check=False,
     )
     if res.returncode != 0 or not res.stdout.strip():
         return []
-    data = json.loads(res.stdout)
     drives: List[Dict[str, Any]] = []
 
-    def walk(items: Sequence[Any], parent_name: str = "", parent_tran: str = "") -> None:
+    def walk(items: Sequence[Any], root_kname: str = "", p_tran: str = "") -> None:
         for blk in items:
             if not isinstance(blk, Mapping):
                 continue
             bname = str(blk.get("name") or "")
-            tran = str(blk.get("tran") or parent_tran or "").lower()
-            root_disk = parent_name or bname
+            kname = Path(str(blk.get("kname") or bname)).name
+            tran = str(blk.get("tran") or p_tran or "").lower()
+            cur_root = root_kname or Path(str(blk.get("pkname") or kname)).name
             mp = str(blk.get("mountpoint") or "")
             uuid = str(blk.get("uuid") or "")
             if mp == "/" or mp.startswith("/mnt/cluster/ext/") or (uuid and tran == "usb"):
-                dev_path = f"/dev/{bname}"
-                usb_spd = findUsbSpeedMbps(Path("/sys/class/block") / root_disk)
-                mbs = None if skip_bench else measureBlockReadMbs(dev_path, sample_mb)
+                dev_p = bname if bname.startswith("/dev/") else f"/dev/{bname}"
+                usb_spd, via_hub = inspectUsbAncestry(
+                    Path("/sys/class/block") / cur_root
+                )
                 drives.append(
                     {
-                        "dev": dev_path,
-                        "disk": root_disk,
+                        "dev": dev_p,
                         "uuid": uuid.upper(),
                         "mountpoint": mp,
-                        "tran": "usb" if usb_spd else (tran or "nvme"),
                         "usb_mbps": usb_spd,
-                        "actual_mbs": mbs,
+                        "via_hub": via_hub,
+                        "actual_mbs": (
+                            None if skip_bench else measureBlockReadMbs(dev_p, sample_mb)
+                        ),
                     }
                 )
-            children = blk.get("children")
-            if isinstance(children, list):
-                walk(children, root_disk, tran)
+            if isinstance(blk.get("children"), list):
+                walk(blk["children"], cur_root, tran)
 
-    walk(data.get("blockdevices") or [])
+    walk(json.loads(res.stdout).get("blockdevices") or [])
     return drives
+
+
+def measureGatewayRttMs(gw_ip: str) -> Optional[float]:
+    """Measure Switch-to-Router default gateway ICMP round-trip time in ms."""
+    res = subprocess.run(
+        ["ping", "-c", "2", "-W", "1", gw_ip],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    match = re.search(r"=\s*[\d.]+/([\d.]+)/", res.stdout or "")
+    return float(match.group(1)) if match else None
+
+
+def measureWanDownMbs(sample_mb: int = 32) -> Optional[float]:
+    """Measure Router-to-Internet downlink MB/s via bounded HTTPS CDN stream."""
+    target_bytes = max(8, min(sample_mb, 64)) * 1_000_000
+    req = urllib.request.Request(
+        f"https://speed.cloudflare.com/__down?bytes={target_bytes}",
+        headers={"User-Agent": "metaclaw-conduit-auditor/1.0"},
+    )
+    t0 = time.monotonic()
+    total = 0
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            while time.monotonic() - t0 < 4.0:
+                buf = resp.read(1024 * 1024)
+                if not buf:
+                    break
+                total += len(buf)
+    except OSError:
+        pass
+    dt = time.monotonic() - t0
+    return ((total / 1_000_000.0) / dt) if (total >= 1_000_000 and dt > 0.05) else None
 
 
 def _sshCmd(
@@ -236,11 +330,10 @@ def measurePeerNetworkMbs(
         return _sshCmd(src_ip, user, key, sh_cmd)
 
     if dst_bind_ip.startswith("10.99."):
-        has_ib = (
+        if (
             _sshCmd(dst_ssh_ip, user, key, "command -v ib_write_bw").returncode == 0
             and run_src("command -v ib_write_bw").returncode == 0
-        )
-        if has_ib:
+        ):
             _sshCmd(
                 dst_ssh_ip,
                 user,
@@ -252,16 +345,12 @@ def measurePeerNetworkMbs(
             for ln in reversed(ib_out.stdout.splitlines()):
                 cols = ln.split()
                 if len(cols) >= 4 and cols[0].isdigit():
-                    try:
-                        return float(cols[3]) * 1.048576, "rdma"
-                    except ValueError:
-                        pass
+                    return float(cols[3]) * 1.048576, "rdma"
 
-    has_iperf = (
+    if (
         _sshCmd(dst_ssh_ip, user, key, "command -v iperf3").returncode == 0
         and run_src("command -v iperf3").returncode == 0
-    )
-    if has_iperf:
+    ):
         _sshCmd(
             dst_ssh_ip,
             user,
@@ -273,54 +362,35 @@ def measurePeerNetworkMbs(
             f"iperf3 -c {shlex.quote(dst_bind_ip)} -p 5209 -P {streams} -t {duration} -J"
         )
         try:
-            parsed = json.loads(ip_out.stdout)
-            bps = float(parsed["end"]["sum_received"]["bits_per_second"])
+            bps = float(json.loads(ip_out.stdout)["end"]["sum_received"]["bits_per_second"])
             return bps / 8_000_000.0, f"iperf{streams}"
         except (KeyError, ValueError, TypeError):
             pass
 
-    sink_py = (
+    sink = (
         "import socket; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); "
         f"s.bind(({dst_bind_ip!r},5209)); s.listen(1); s.settimeout(8); "
         "c,_=s.accept();\nwhile c.recv(1048576): pass\nc.close(); s.close()"
     )
-    _sshCmd(
-        dst_ssh_ip,
-        user,
-        key,
-        f"nohup python3 -c {shlex.quote(sink_py)} >/dev/null 2>&1 </dev/null &",
-    )
+    _sshCmd(dst_ssh_ip, user, key, f"nohup python3 -c {shlex.quote(sink)} >/dev/null 2>&1 </dev/null &")
     time.sleep(0.35)
-    send_py = (
+    send = (
         "import socket,time; c=socket.create_connection(("
         f"{dst_bind_ip!r},5209),timeout=5); b=b'x'*4194304; t0=time.monotonic(); n=0\n"
         f"while time.monotonic()-t0<{duration}: c.sendall(b); n+=len(b)\n"
         "c.close(); dt=time.monotonic()-t0; print(f'{(n/1e6)/dt:.1f}')"
     )
-    py_out = run_src(f"python3 -c {shlex.quote(send_py)}")
+    py_out = run_src(f"python3 -c {shlex.quote(send)}")
     try:
         return float(py_out.stdout.strip().splitlines()[-1]), "py-tcp"
     except (IndexError, ValueError):
         return None, "err"
 
 
-def collectClusterRows(
-    agent_root: Path,
-    sample_mb: int,
-    skip_disk: bool,
-    skip_net: bool,
-    local_only: bool,
-) -> List[Dict[str, Any]]:
-    """Gather theoretical, negotiated, and measured conduit rows across hosts."""
-    reg = hardware.HardwareRegistry(agent_root=agent_root)
-    raw_hw = reg.loadRaw()
-    uuid_to_ssd = {
-        str(m.get("uuid") or "").upper(): (uid, rec)
-        for uid, rec in raw_hw.items()
-        if str(rec.get("type") or "") == "ssd"
-        for m in (rec.get("mounts") or [])
-        if isinstance(m, Mapping) and m.get("uuid")
-    }
+def _fetchClusterProbes(
+    agent_root: Path, sample_mb: int, skip_disk: bool, local_only: bool
+) -> Tuple[Dict[str, Dict[str, Any]], str, Optional[str]]:
+    """Collect local and remote JSON hardware probes across profile.json nodes."""
     prof_path = core.HostPaths.resolveProfilePath(agent_root)
     nodes = (
         (json.loads(prof_path.read_text("utf-8")).get("nodes") or [])
@@ -331,115 +401,198 @@ def collectClusterRows(
     def_user = os.environ.get("USER") or getpass.getuser()
     key_p = Path.home() / ".ssh" / "id_ed25519_metaesque"
     ssh_key = str(key_p) if key_p.is_file() else None
-
     probes: Dict[str, Dict[str, Any]] = {}
     for node in nodes:
         host = str(node.get("hostname") or "")
         ip = str((node.get("hardware") or {}).get("ip_address") or "")
         user = str(node.get("ssh_user") or def_user)
         if host == local_host or local_only:
+            nics, gw = probeLocalNics()
             probes[host] = {
-                "nics": probeLocalNics(),
+                "nics": nics,
+                "gateway": gw,
+                "hubs": probeLocalUsbHubs(),
                 "storage": probeLocalStorage(sample_mb, skip_bench=skip_disk),
                 "ip": ip,
                 "user": user,
             }
         elif ip:
-            r_cmd = (
+            rcmd = (
                 "cd ~/workspace/src/projects/agent && "
                 f"python3 ./bin/audit_conduits.py --json-local --sample-mb {int(sample_mb)}"
                 + (" --skip-disk" if skip_disk else "")
             )
-            out = _sshCmd(ip, user, ssh_key, r_cmd)
+            out = _sshCmd(ip, user, ssh_key, rcmd)
             if out.returncode == 0 and out.stdout.strip():
                 loaded = json.loads(out.stdout)
                 loaded.update({"ip": ip, "user": user})
                 probes[host] = loaded
+    return probes, local_host, ssh_key
+
+
+def collectClusterRows(
+    agent_root: Path,
+    sample_mb: int,
+    skip_disk: bool,
+    skip_net: bool,
+    skip_wan: bool,
+    local_only: bool,
+    wan_mbps: int = 1000,
+) -> List[Dict[str, Any]]:
+    """Assemble DAC, 10G/2.5G switch, router, WAN, USB hub, and SSD rows."""
+    raw_hw = hardware.HardwareRegistry(agent_root=agent_root).loadRaw()
+    uuid_ssd = {
+        str(m.get("uuid") or "").upper(): (uid, rec)
+        for uid, rec in raw_hw.items()
+        if str(rec.get("type") or "") == "ssd"
+        for m in (rec.get("mounts") or [])
+        if isinstance(m, Mapping) and m.get("uuid")
+    }
+    probes, local_host, ssh_key = _fetchClusterProbes(
+        agent_root, sample_mb, skip_disk, local_only
+    )
+    local_nics = (probes.get(local_host) or {}).get("nics") or []
+    local_lan_spd = next(
+        (n.get("speed_mbps") for n in local_nics if not any(a.startswith("10.99.") for a in n.get("ips", []))),
+        2500,
+    )
+    local_lan_theo = (local_lan_spd / 8.0) if local_lan_spd else 312.5
 
     rows: List[Dict[str, Any]] = []
     dac_peers: List[Tuple[str, str, Dict[str, Any]]] = []
+    ten_g_peers: List[Tuple[str, str, Dict[str, Any]]] = []
+
     for host, pdata in probes.items():
         node_hw = raw_hw.get(host) or {}
         for nic in pdata.get("nics") or []:
             ips = nic.get("ips") or []
-            spd = nic.get("speed_mbps")
-            mtu = nic.get("mtu")
+            spd, mtu = nic.get("speed_mbps"), nic.get("mtu")
             if any(a.startswith("10.99.") for a in ips):
-                dac_ip = next(a for a in ips if a.startswith("10.99."))
-                dac_peers.append((host, dac_ip, nic))
+                dac_peers.append((host, next(a for a in ips if a.startswith("10.99.")), nic))
                 continue
-            if nic["iface"].startswith("tailscale"):
-                continue
-            ports = [
-                p for p in (node_hw.get("ports") or []) if p.get("type") == "RJ45"
-            ]
-            theo = (
-                float(ports[0]["speed_gbps"]) * 125.0
-                if ports
-                else ((spd / 8.0) if spd else 312.5)
-            )
-            act, tag = (None, "")
+            if spd and spd >= 10000 and any(a.startswith("10.") for a in ips):
+                ten_g_peers.append((host, next(a for a in ips if a.startswith("10.")), nic))
+            ports = [p for p in (node_hw.get("ports") or []) if p.get("type") == "RJ45"]
+            port_theo = float(ports[0]["speed_gbps"]) * 125.0 if ports else ((spd / 8.0) if spd else 312.5)
+            act, tag = (None, "-")
+            eff_theo = port_theo
             if not skip_net and host != local_host and pdata.get("ip"):
-                act, tag = measurePeerNetworkMbs(
-                    None, pdata["ip"], pdata["ip"], pdata["user"], ssh_key
-                )
-            neg_str = f"{spd // 1000}GbE" if (spd and spd >= 1000) else f"{spd or '?'}M"
+                eff_theo = min(local_lan_theo, port_theo)
+                act, tag = measurePeerNetworkMbs(None, pdata["ip"], pdata["ip"], pdata["user"], ssh_key)
             rows.append(
                 {
-                    "conduit": f"lan_{host} ({nic['iface'][:7]})",
-                    "path": f"ctrl->{host[:6]}" if act else host[:12],
-                    "theo_mbs": theo,
-                    "negotiated": neg_str,
+                    "conduit": f"lan_{host}({nic['iface'][:6]})",
+                    "path": f"ctrl->{host[:6]}" if act else f"{host[:7]}->sw",
+                    "theo_mbs": eff_theo,
+                    "negotiated": formatNegotiated(spd, "net"),
                     "actual_mbs": act,
                     "method": tag,
-                    "status": classifyConduit(act, theo, spd, mtu),
+                    "status": classifyConduit(act, eff_theo, spd if host == local_host else None, mtu),
                 }
             )
-
+        for hub in pdata.get("hubs") or []:
+            h_spd = hub.get("speed_mbps") or 0
+            rows.append(
+                {
+                    "conduit": f"usb_hub (p{hub['port']})",
+                    "path": f"{host[:7]}/usb",
+                    "theo_mbs": 1250.0,
+                    "negotiated": formatNegotiated(h_spd, "usb"),
+                    "actual_mbs": None,
+                    "method": "sysfs",
+                    "status": "USB2-CABLE!" if h_spd <= 480 else ("USB3-5G" if h_spd == 5000 else "USB3-10G"),
+                }
+            )
         for drv in pdata.get("storage") or []:
-            uuid = drv.get("uuid") or ""
-            usb_spd = drv.get("usb_mbps")
-            act = drv.get("actual_mbs")
-            if uuid in uuid_to_ssd:
-                s_uid, s_rec = uuid_to_ssd[uuid]
-                theo = resolveTheoreticalMbs("ssd", s_rec)
-                neg = f"USB {usb_spd}M" if usb_spd else "USB"
-                label = s_uid[:20]
+            uuid, usb_spd, act = drv.get("uuid") or "", drv.get("usb_mbps"), drv.get("actual_mbs")
+            topo = f"{host[:7]}/{'hub' if drv.get('via_hub') else 'dir'}"
+            if uuid in uuid_ssd:
+                s_uid, s_rec = uuid_ssd[uuid]
+                theo, neg, lbl = resolveTheoreticalMbs("ssd", s_rec), formatNegotiated(usb_spd, "usb"), s_uid
             elif drv.get("mountpoint") == "/":
-                theo = resolveTheoreticalMbs("ssd", node_hw) or 7000.0
-                neg = "PCIe4 NVMe"
-                label = f"nvme_{host}"[:20]
+                theo, neg, lbl, topo = resolveTheoreticalMbs("ssd", node_hw) or 7000.0, "PCIe4 NVMe", f"nvme_{host}", host
             else:
                 continue
             rows.append(
                 {
-                    "conduit": label,
-                    "path": host[:12],
+                    "conduit": lbl,
+                    "path": topo,
                     "theo_mbs": theo,
                     "negotiated": neg,
                     "actual_mbs": act,
-                    "method": "dd" if act is not None else "",
+                    "method": "dd" if act is not None else "-",
                     "status": classifyConduit(act, theo, usb_spd),
                 }
             )
 
-    if len(dac_peers) >= 2:
-        (h0, ip0, nic0), (h1, ip1, _nic1) = sorted(dac_peers, key=lambda x: x[1])[:2]
-        spd = nic0.get("speed_mbps") or 200000
-        mtu = nic0.get("mtu") or 1500
-        act, tag = (None, "")
-        if not skip_net:
-            src_ssh = None if h0 == local_host else probes[h0].get("ip")
-            act, tag = measurePeerNetworkMbs(
-                src_ssh, ip1, probes[h1]["ip"], probes[h1]["user"], ssh_key, streams=8
+    gw = (probes.get(local_host) or {}).get("gateway")
+    if gw and gw.get("gw_ip"):
+        rtt = None if skip_net else measureGatewayRttMs(gw["gw_ip"])
+        rows.insert(
+            0,
+            {
+                "conduit": "lan_gateway",
+                "path": "sw->router",
+                "theo_mbs": local_lan_theo,
+                "negotiated": formatNegotiated(local_lan_spd, "net"),
+                "actual_mbs": None,
+                "method": "ping" if rtt is not None else "-",
+                "status": f"OK ({rtt:.1f}ms)" if rtt is not None else "LINK-ONLY",
+            },
+        )
+        if not skip_net and not skip_wan:
+            wan_act = measureWanDownMbs(min(sample_mb, 32))
+            wan_theo = max(12.5, float(wan_mbps) / 8.0)
+            rows.insert(
+                1,
+                {
+                    "conduit": "wan_internet",
+                    "path": "router->wan",
+                    "theo_mbs": wan_theo,
+                    "negotiated": "DOCSIS/WAN",
+                    "actual_mbs": wan_act,
+                    "method": "https" if wan_act is not None else "-",
+                    "status": classifyConduit(wan_act, wan_theo) if wan_act else "WAN-SKIP",
+                },
             )
+
+    if len(ten_g_peers) >= 2:
+        (h0, _ip0, _n0), (h1, ip1, _n1) = ten_g_peers[:2]
+        src_ssh = None if h0 == local_host else probes[h0].get("ip")
+        act, tag = (
+            (None, "-")
+            if skip_net
+            else measurePeerNetworkMbs(src_ssh, ip1, probes[h1]["ip"], probes[h1]["user"], ssh_key)
+        )
+        rows.insert(
+            0,
+            {
+                "conduit": "lan_10g_switch",
+                "path": f"{h0[:5]}->{h1[:5]}",
+                "theo_mbs": 1250.0,
+                "negotiated": "10GbE",
+                "actual_mbs": act,
+                "method": tag,
+                "status": classifyConduit(act, 1250.0, 10000),
+            },
+        )
+
+    if len(dac_peers) >= 2:
+        (h0, _ip0, nic0), (h1, ip1, _n1) = sorted(dac_peers, key=lambda x: x[1])[:2]
+        spd, mtu = nic0.get("speed_mbps") or 200000, nic0.get("mtu") or 1500
+        src_ssh = None if h0 == local_host else probes[h0].get("ip")
+        act, tag = (
+            (None, "-")
+            if skip_net
+            else measurePeerNetworkMbs(src_ssh, ip1, probes[h1]["ip"], probes[h1]["user"], ssh_key, streams=8)
+        )
         rows.insert(
             0,
             {
                 "conduit": "cable_dac (QSFP56)",
                 "path": f"{h0[:5]}->{h1[:5]}",
                 "theo_mbs": 25000.0,
-                "negotiated": f"{spd // 1000}G/m{mtu}",
+                "negotiated": formatNegotiated(spd, "dac", mtu),
                 "actual_mbs": act,
                 "method": tag,
                 "status": classifyConduit(act, 25000.0, spd, mtu),
@@ -449,36 +602,52 @@ def collectClusterRows(
 
 
 def renderConduitTable(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Format an 80-column TERM=dumb-safe ASCII comparison table (MB/s = 1e6 B/s)."""
-    hdr = (
-        f"{'CONDUIT / ASSET':<20} {'HOST/PATH':<11} {'THEO MB/s':>9} "
-        f"{'NEGOTIATED':<11} {'ACTUAL MB/s':>12} {'STATUS':<12}"
+    """Render 80-column TextTable with a spanning MB/s header over THEO & ACT."""
+    cols = [
+        log.ProgressColumn("conduit", label="CONDUIT / ASSET", width=18, align="left"),
+        log.ProgressColumn("path", label="HOST / PATH", width=12, align="left"),
+        log.ProgressColumn("theo_int", label="THEO", width=5, align="right", fmt="d"),
+        log.ProgressColumn("actual_txt", label="ACT", width=5, align="right"),
+        log.ProgressColumn("negotiated", label="NEGOTIATED", width=10, align="left"),
+        log.ProgressColumn("method", label="PROBE", width=6, align="left"),
+        log.ProgressColumn("status", label="STATUS", width=12, align="left"),
+    ]
+    formatted = [
+        {
+            "conduit": str(r.get("conduit") or "-"),
+            "path": str(r.get("path") or "-"),
+            "theo_int": int(round(float(r.get("theo_mbs") or 0))),
+            "actual_txt": (
+                f"{float(r['actual_mbs']):.0f}"
+                if r.get("actual_mbs") is not None
+                else "-"
+            ),
+            "negotiated": str(r.get("negotiated") or "-"),
+            "method": str(r.get("method") or "-"),
+            "status": str(r.get("status") or "-"),
+        }
+        for r in rows
+    ]
+    tbl = log.TextTable(
+        cols,
+        title="Meta(Agent) Farm Conduit & Cable Audit",
+        sep="  ",
+        max_width=80,
+        groups=[("MB/s", "theo_int", "actual_txt")],
     )
-    sep = "-" * 80
-    lines = [hdr, sep]
-    for row in rows:
-        act = row.get("actual_mbs")
-        m_tag = str(row.get("method") or "")
-        act_str = f"{act:6.0f} {m_tag:<5}".rstrip() if act is not None else "n/a"
-        lines.append(
-            f"{str(row['conduit'])[:20]:<20} "
-            f"{str(row['path'])[:11]:<11} "
-            f"{float(row['theo_mbs']):>9.0f} "
-            f"{str(row['negotiated'])[:11]:<11} "
-            f"{act_str:>12} "
-            f"{str(row['status'])[:12]:<12}"
-        )
-    return "\n".join(lines)
+    return tbl.render(formatted)
 
 
 def buildParser() -> argparse.ArgumentParser:
-    """Build zero-CWD CLI parser for farm cable and SSD transfer speed audits."""
+    """Build zero-CWD CLI parser for farm cable, switch, WAN, and SSD audits."""
     parser = argparse.ArgumentParser(
         description="Compare theoretical, negotiated, and actual MB/s across farm conduits."
     )
     parser.add_argument("--sample-mb", type=int, default=256)
+    parser.add_argument("--wan-mbps", type=int, default=1000)
     parser.add_argument("--skip-disk", action="store_true")
     parser.add_argument("--skip-net", action="store_true")
+    parser.add_argument("--skip-wan", action="store_true")
     parser.add_argument("--local-only", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--json-local", action="store_true")
@@ -486,11 +655,14 @@ def buildParser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Execute local or cluster-wide conduit audit and print table or JSON."""
+    """Execute local or cluster-wide conduit audit and print TextTable or JSON."""
     args = buildParser().parse_args(argv)
     if args.json_local:
+        nics, gw = probeLocalNics()
         payload = {
-            "nics": probeLocalNics(),
+            "nics": nics,
+            "gateway": gw,
+            "hubs": probeLocalUsbHubs(),
             "storage": probeLocalStorage(args.sample_mb, skip_bench=args.skip_disk),
         }
         print(json.dumps(payload), flush=True)
@@ -501,7 +673,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sample_mb=args.sample_mb,
         skip_disk=args.skip_disk,
         skip_net=args.skip_net,
+        skip_wan=args.skip_wan,
         local_only=args.local_only,
+        wan_mbps=args.wan_mbps,
     )
     if args.json:
         print(json.dumps(rows, indent=2), flush=True)
