@@ -584,7 +584,7 @@ class TestNodeOrchestrator(unittest.TestCase):
         self.assertIsNone(hot)
 
     def test_flow_asymmetricDualSpark(self) -> None:
-        """Verify nested hardware/node DAC lookup, vLLM .env render, and scout tier."""
+        """Verify nested DAC lookup, legacy slug healing, vLLM .env, and scout tier."""
         import importlib.util
         import shutil
         import yaml
@@ -642,6 +642,10 @@ class TestNodeOrchestrator(unittest.TestCase):
             prof_path.parent.mkdir(parents=True, exist_ok=True)
             prof_path.write_text(json.dumps(profile), encoding="utf-8")
 
+            core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
+            ).saveScope(vllm_dir, {"VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731"})
+
             for host in ("control", "compute", "spark1", "spark2"):
                 h_store = core.SecretStore(
                     agent_root=agent_root, secrets_dir=base / f"s_{host}", environ={}
@@ -660,6 +664,9 @@ class TestNodeOrchestrator(unittest.TestCase):
             vllm_env = (
                 base / "state" / "agent" / "services" / "runners" / "vllm" / ".env"
             ).read_text(encoding="utf-8")
+            self.assertTrue(
+                "VLLM_MODEL_ID=deepseek-ai/DeepSeek-V4-Flash-0731\n" in vllm_env
+            )
             self.assertTrue("VLLM_NNODES=2\n" in vllm_env)
             self.assertTrue("VLLM_NODE_RANK=1\n" in vllm_env)
             self.assertTrue("VLLM_TP_SIZE=2\n" in vllm_env)
@@ -670,6 +677,10 @@ class TestNodeOrchestrator(unittest.TestCase):
             c_sec = core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_control", environ={}
             ).loadScope(agent_root / "services" / "proxies" / "litellm")
+            self.assertEqual(
+                c_sec["COMPLEX_MODEL_ID"],
+                "openai/deepseek-ai/DeepSeek-V4-Flash-0731",
+            )
             litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
             cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
             self.assertEqual(cfg["model_list"][0]["litellm_params"]["num_ctx"], 32768)

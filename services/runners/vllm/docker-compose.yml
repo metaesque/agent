@@ -13,11 +13,13 @@ services:
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
       HF_HOME: /root/.cache/huggingface
+      HF_HUB_DISABLE_XET: "1"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
       VLLM_WSL2_ENABLE_PIN_MEMORY: "0"
       VLLM_API_HOST: ${VLLM_API_HOST:-127.0.0.1}
       VLLM_PORT: ${VLLM_PORT:-8000}
       VLLM_API_KEY: ${VLLM_API_KEY:-sk-local-vllm-key}
-      VLLM_MODEL_ID: ${VLLM_MODEL_ID:-unsloth/DeepSeek-V4-Flash-0731}
+      VLLM_MODEL_ID: ${VLLM_MODEL_ID:-deepseek-ai/DeepSeek-V4-Flash-0731}
       VLLM_NNODES: ${VLLM_NNODES:-1}
       VLLM_NODE_RANK: ${VLLM_NODE_RANK:-0}
       VLLM_TP_SIZE: ${VLLM_TP_SIZE:-1}
@@ -33,6 +35,8 @@ services:
       VLLM_KV_CACHE_DTYPE: ${VLLM_KV_CACHE_DTYPE:-fp8}
       VLLM_EXTRA_ARGS: ${VLLM_EXTRA_ARGS:-}
       NCCL_IB_DISABLE: "0"
+      NCCL_DMABUF_ENABLE: "1"
+      NCCL_NET_GDR_READ: "1"
       NCCL_NET_GDR_LEVEL: "5"
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/huggingface:/root/.cache/huggingface

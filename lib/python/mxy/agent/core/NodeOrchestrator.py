@@ -23,7 +23,10 @@ class NodeOrchestrator:
         "GEMINI_API_KEY_COMPLEX", "GEMINI_API_KEY_REASONING", "GEMINI_API_KEY_EMBEDDING"
     )
     DEFAULT_SCOUT_MODEL: str = "ingu627/llama4-scout-q4:109b"
-    DEFAULT_VLLM_MODEL: str = "unsloth/DeepSeek-V4-Flash-0731"
+    DEFAULT_VLLM_MODEL: str = "deepseek-ai/DeepSeek-V4-Flash-0731"
+    LEGACY_VLLM_MODELS: Mapping[str, str] = {
+        "unsloth/DeepSeek-V4-Flash-0731": "deepseek-ai/DeepSeek-V4-Flash-0731",
+    }
 
     def __init__(
         self, agent_root: Optional[str | Path] = None, secret_store: Optional[SecretStore] = None,
@@ -386,7 +389,8 @@ class NodeOrchestrator:
         head_dac = self._readDacIp(head_node)
         my_dac = self._readDacIp(my_node)
 
-        existing_model = str(env_data.get("VLLM_MODEL_ID") or "").strip()
+        raw_existing = str(env_data.get("VLLM_MODEL_ID") or "").strip()
+        existing_model = self.LEGACY_VLLM_MODELS.get(raw_existing, raw_existing)
         model_id = (
             existing_model
             if existing_model
@@ -533,8 +537,9 @@ class NodeOrchestrator:
         vllm_dir = self.agent_root / "services" / "runners" / "vllm"
         saved = self.secret_store.loadScope(vllm_dir) if vllm_dir.is_dir() else {}
         raw = str(saved.get("VLLM_MODEL_ID") or "").strip()
-        if raw and not raw.startswith(HostPaths.PLACEHOLDER_PREFIX):
-            return raw
+        norm = self.LEGACY_VLLM_MODELS.get(raw, raw)
+        if norm and not norm.startswith(HostPaths.PLACEHOLDER_PREFIX):
+            return norm
         return self.DEFAULT_VLLM_MODEL
 
     def _provisionProviders(
