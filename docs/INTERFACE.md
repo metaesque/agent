@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-29 19:37:07. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-29 19:50:17. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)

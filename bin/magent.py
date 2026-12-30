@@ -54,6 +54,13 @@ SUBCOMMAND_SCRIPTS: Dict[str, Tuple[str, str]] = {
 
 def buildParser() -> argparse.ArgumentParser:
     """Build zero-CWD top-level argument parser for magent."""
+    SUBCOMMAND_SCRIPTS.setdefault(
+        "conduits",
+        (
+            "audit_conduits.py",
+            "Benchmark theoretical, negotiated, and actual farm cable and SSD speeds.",
+        ),
+    )
     lines = [
         "Available subcommands:",
         "  doctor        Inspect zero-CWD HostPaths, secrets root, and node state.",
@@ -79,8 +86,8 @@ def buildParser() -> argparse.ArgumentParser:
         default=None,
         metavar="SUBCOMMAND",
         help=(
-            "Target subcommand (doctor, secrets, topology, status, pull, "
-            "setup, orchestrate, env, todo)."
+            "Target subcommand (doctor, secrets, topology, conduits, status, "
+            "pull, setup, orchestrate, env, todo)."
         ),
     )
     parser.add_argument(

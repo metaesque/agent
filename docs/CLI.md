@@ -196,7 +196,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/magent.py
 - **Options:**
   - --agent-root - Optional explicit override for the Meta(Agent) project directory.
-  - subcommand - Target subcommand (doctor, secrets, topology, status, pull, setup, orchestrate, env, todo).
+  - subcommand - Target subcommand (doctor, secrets, topology, conduits, status, pull, setup, orchestrate, env, todo).
   - args - Trailing arguments forwarded to the selected subcommand.
   - --json - Emit machine-readable JSON diagnostics.
   - -r, --recipient - Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).
