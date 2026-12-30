@@ -9,6 +9,7 @@ services:
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - ${SERVICE_STATE_DIR:-.}/router.json:/app/router.json:ro
+      - ${SERVICE_STATE_DIR:-.}/model_cost_map.json:/app/model_cost_map.json:ro
       - ./advanced/patch_entrypoint.py:/app/advanced/patch_entrypoint.py:ro
       - ./advanced/entrypoint.sh:/app/advanced/entrypoint.sh:ro
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/litellm-logs:/app/logs
@@ -18,6 +19,8 @@ services:
     environment:
       - DATABASE_URL=${ACTIVE_RELDB_URL_PROXY:?FATAL Error - ACTIVE_RELDB_URL_PROXY is empty. Ensure reldb is assigned to this node.}
       - MESH_BIND_IP=${MESH_BIND_IP:-127.0.0.1}
+      - LITELLM_LOCAL_MODEL_COST_MAP=${LITELLM_LOCAL_MODEL_COST_MAP:-True}
+      - LITELLM_COST_MAP_PATH=/app/model_cost_map.json
     entrypoint: ["/bin/sh", "/app/advanced/entrypoint.sh"]
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     healthcheck:

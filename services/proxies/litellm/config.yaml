@@ -6,7 +6,7 @@
 
 model_list:
   # --------------------------------------------------------------------------
-  # PRIMARY TIERS (Used by the Predictive Judge for automatic cost-routing)
+  # PRIMARY COMPLEXITY TIERS (4-Tier Predictive Ladder: simple..frontier)
   # --------------------------------------------------------------------------
 
   - model_name: simple-model
@@ -17,8 +17,11 @@ model_list:
       # 32k context accommodates OpenClaw persona bootstrap files + tool schemas
       # comfortably inside Radeon 780M unified Vulkan memory (~14 GiB free).
       num_ctx: 32768
+      max_tokens: 4096
       request_timeout: 600
     model_info:
+      max_input_tokens: 32768
+      max_output_tokens: 4096
       supports_function_calling: true
 
   - model_name: medium-model
@@ -27,8 +30,15 @@ model_list:
       api_base: "os.environ/MEDIUM_MODEL_API_BASE"
       api_key: "os.environ/MEDIUM_MODEL_API_KEY"
       num_ctx: 32768
+      max_tokens: 8192
+      extra_body:
+        chat_template_kwargs:
+          thinking: false
+          enable_thinking: false
       request_timeout: 600
     model_info:
+      max_input_tokens: 65536
+      max_output_tokens: 8192
       supports_function_calling: true
 
   - model_name: complex-model
@@ -37,10 +47,18 @@ model_list:
       api_base: "os.environ/COMPLEX_MODEL_API_BASE"
       api_key: "os.environ/COMPLEX_MODEL_API_KEY"
       num_ctx: 65536
+      max_tokens: 32768
+      extra_body:
+        chat_template_kwargs:
+          thinking: true
+          enable_thinking: true
       stop: ["assistant\n", "<|eot|>"]
       request_timeout: 600
     model_info:
+      max_input_tokens: 131072
+      max_output_tokens: 32768
       supports_function_calling: true
+      supports_reasoning: true
 
   - model_name: litellm/complex-model
     litellm_params:
@@ -48,22 +66,18 @@ model_list:
       api_base: "os.environ/COMPLEX_MODEL_API_BASE"
       api_key: "os.environ/COMPLEX_MODEL_API_KEY"
       num_ctx: 65536
+      max_tokens: 32768
+      extra_body:
+        chat_template_kwargs:
+          thinking: true
+          enable_thinking: true
       stop: ["assistant\n", "<|eot|>"]
       request_timeout: 600
     model_info:
+      max_input_tokens: 131072
+      max_output_tokens: 32768
       supports_function_calling: true
-
-  # On-demand cold-swap multimodal/specialty tier on EVO-X2 (15m idle eviction)
-  - model_name: scout-model
-    litellm_params:
-      model: "os.environ/SCOUT_MODEL_ID"
-      api_base: "os.environ/SCOUT_MODEL_API_BASE"
-      api_key: "os.environ/SCOUT_MODEL_API_KEY"
-      num_ctx: 65536
-      stop: ["assistant\n", "<|eot|>"]
-      request_timeout: 600
-    model_info:
-      supports_function_calling: true
+      supports_reasoning: true
 
   - model_name: frontier-model
     litellm_params:
@@ -73,6 +87,7 @@ model_list:
       request_timeout: 600
     model_info:
       supports_function_calling: true
+      supports_reasoning: true
 
   - model_name: prompt-embedding-model
     litellm_params:
@@ -80,19 +95,19 @@ model_list:
       api_key: "os.environ/GEMINI_API_KEY"
 
   # --------------------------------------------------------------------------
-  # FALLBACK CHAIN (Resilience against API downtime or rate limits)
+  # FALLBACK CHAIN (Distinct Gemini API tiers against local runner downtime)
   # --------------------------------------------------------------------------
 
   - model_name: simple-model-fallback
     litellm_params:
-      model: gemini/gemini-2.5-flash-lite
+      model: gemini/gemini-3.1-flash-lite-preview
       api_key: "os.environ/GEMINI_API_KEY"
     model_info:
       supports_function_calling: true
 
   - model_name: medium-model-fallback
     litellm_params:
-      model: gemini/gemini-2.5-flash
+      model: gemini/gemini-3-flash-preview
       api_key: "os.environ/GEMINI_API_KEY"
     model_info:
       supports_function_calling: true
@@ -130,6 +145,7 @@ model_list:
       model: ollama_chat/gemma4:e4b
       api_base: "http://host.docker.internal:11434"
       num_ctx: 16384
+      max_tokens: 1024
       request_timeout: 600
     model_info:
       supports_function_calling: true
@@ -157,7 +173,6 @@ router_settings:
     - {"simple-model": ["simple-model-fallback"]}
     - {"medium-model": ["medium-model-fallback"]}
     - {"complex-model": ["complex-model-fallback"]}
-    - {"scout-model": ["complex-model-fallback"]}
     - {"frontier-model": ["frontier-model-fallback"]}
 
 general_settings:

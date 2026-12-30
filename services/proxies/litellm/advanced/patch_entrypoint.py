@@ -175,8 +175,22 @@ def _splitUrls(raw_urls: str) -> List[str]:
 def _sanitizeParamsForProvider(
     params: Dict[str, Any], model_id: str
 ) -> None:
-    """Strip Ollama-only num_ctx and Llama stop tokens on openai/ vLLM tiers."""
+    """Strip provider-incompatible context, stop, and vLLM extra_body keys."""
+    if not model_id:
+        return
     if model_id.startswith("openai/"):
+        params.pop("num_ctx", None)
+        if params.get("stop") == ["assistant\n", "<|eot|>"]:
+            params.pop("stop", None)
+        return
+    if isinstance(params.get("extra_body"), Mapping):
+        extra = dict(params["extra_body"])
+        extra.pop("chat_template_kwargs", None)
+        if extra:
+            params["extra_body"] = extra
+        else:
+            params.pop("extra_body", None)
+    if model_id.startswith("gemini/"):
         params.pop("num_ctx", None)
         if params.get("stop") == ["assistant\n", "<|eot|>"]:
             params.pop("stop", None)
@@ -196,6 +210,7 @@ def expandComputeDeployments(
     shared_urls = _splitUrls(environ.get("COMPUTE_RUNNER_URLS", ""))
     med_explicit = _splitUrls(environ.get("MEDIUM_RUNNER_URLS", ""))
     comp_explicit = _splitUrls(environ.get("COMPLEX_RUNNER_URLS", ""))
+    simp_id = str(environ.get("SIMPLE_MODEL_ID") or "")
     med_id = str(environ.get("MEDIUM_MODEL_ID") or "")
     comp_id = str(environ.get("COMPLEX_MODEL_ID") or "")
 
@@ -223,11 +238,17 @@ def expandComputeDeployments(
         )
     )
 
-    tier_specs: Dict[str, Tuple[str, List[str]]] = {}
-    if not med_id or med_id.startswith(local_prefixes):
-        tier_specs["os.environ/MEDIUM_MODEL_API_BASE"] = (med_id, med_urls)
-    if not comp_id or comp_id.startswith(local_prefixes):
-        tier_specs["os.environ/COMPLEX_MODEL_API_BASE"] = (comp_id, comp_urls)
+    tier_specs: Dict[str, Tuple[str, List[str]]] = {
+        "os.environ/SIMPLE_MODEL_API_BASE": (simp_id, []),
+        "os.environ/MEDIUM_MODEL_API_BASE": (
+            med_id,
+            med_urls if (not med_id or med_id.startswith(local_prefixes)) else [],
+        ),
+        "os.environ/COMPLEX_MODEL_API_BASE": (
+            comp_id,
+            comp_urls if (not comp_id or comp_id.startswith(local_prefixes)) else [],
+        ),
+    }
 
     expanded_models: List[Dict[str, Any]] = []
     for entry in cloned.get("model_list") or []:
@@ -264,13 +285,287 @@ def expandComputeDeployments(
     return cloned
 
 
+_MAX_COST_MAP_BYTES = 450000
+_RETAINED_COST_PREFIXES: Tuple[str, ...] = (
+    "gemini/",
+    "gemini-2.",
+    "gemini-3.",
+    "gemini-embedding",
+    "gpt-4.1",
+    "gpt-4o",
+    "o3",
+    "o4-mini",
+    "openai/gpt-4.1",
+    "openai/gpt-4o",
+    "openai/o3",
+    "openai/o4-mini",
+    "claude-3-5",
+    "claude-3-7",
+    "claude-sonnet-4",
+    "claude-opus-4",
+    "anthropic/claude-sonnet-4",
+    "anthropic/claude-opus-4",
+    "deepseek/",
+    "deepseek-",
+)
+_EXCLUDED_COST_PREFIXES: Tuple[str, ...] = (
+    "ft:",
+    "bedrock/",
+    "vertex_ai",
+    "azure/",
+    "azure_ai/",
+    "sagemaker/",
+    "oci/",
+    "fireworks_ai/",
+    "together_ai/",
+    "groq/",
+    "novita/",
+    "openrouter/",
+    "vercel_ai_gateway/",
+    "cloudflare/",
+    "watsonx/",
+    "snowflake/",
+)
+_ORIG_LOAD_LOCAL_COST_MAP: Optional[Any] = None
+
+
+def _isRetainedCostKey(model_key: str) -> bool:
+    """Return True when model_key belongs in the compact proxy cost catalog."""
+    if model_key == "sample_spec":
+        return True
+    if model_key.startswith(_EXCLUDED_COST_PREFIXES):
+        return False
+    return model_key.startswith(_RETAINED_COST_PREFIXES)
+
+
+def buildLocalTierCostEntries(
+    environ: Mapping[str, str]
+) -> Dict[str, Dict[str, Any]]:
+    """Build zero-cost local tier entries and active runner model metadata."""
+    zero_base = {
+        "input_cost_per_token": 0.0,
+        "output_cost_per_token": 0.0,
+        "mode": "chat",
+        "supports_function_calling": True,
+    }
+    entries: Dict[str, Dict[str, Any]] = {
+        "judge-model": {
+            **zero_base,
+            "litellm_provider": "ollama_chat",
+            "max_input_tokens": 16384,
+            "max_output_tokens": 1024,
+            "max_tokens": 1024,
+        },
+        "simple-model": {
+            **zero_base,
+            "litellm_provider": "ollama_chat",
+            "max_input_tokens": 32768,
+            "max_output_tokens": 4096,
+            "max_tokens": 4096,
+        },
+        "medium-model": {
+            **zero_base,
+            "litellm_provider": "openai",
+            "max_input_tokens": 65536,
+            "max_output_tokens": 8192,
+            "max_tokens": 8192,
+        },
+        "complex-model": {
+            **zero_base,
+            "litellm_provider": "openai",
+            "max_input_tokens": 131072,
+            "max_output_tokens": 32768,
+            "max_tokens": 32768,
+            "supports_reasoning": True,
+        },
+        "litellm/complex-model": {
+            **zero_base,
+            "litellm_provider": "openai",
+            "max_input_tokens": 131072,
+            "max_output_tokens": 32768,
+            "max_tokens": 32768,
+            "supports_reasoning": True,
+        },
+    }
+    for g_tag in ("ollama/gemma4:e4b", "ollama_chat/gemma4:e4b", "gemma4:e4b"):
+        entries[g_tag] = {
+            **zero_base,
+            "litellm_provider": "ollama_chat",
+            "max_input_tokens": 32768,
+            "max_output_tokens": 4096,
+            "max_tokens": 4096,
+        }
+    for ds_tag in (
+        "openai/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "deepseek-ai/DeepSeek-V4-Flash-0731",
+    ):
+        entries[ds_tag] = {
+            **zero_base,
+            "litellm_provider": "openai",
+            "max_input_tokens": 131072,
+            "max_output_tokens": 32768,
+            "max_tokens": 32768,
+            "supports_reasoning": True,
+        }
+    for env_key, max_in, max_out in (
+        ("SIMPLE_MODEL_ID", 32768, 4096),
+        ("MEDIUM_MODEL_ID", 65536, 8192),
+        ("COMPLEX_MODEL_ID", 131072, 32768),
+    ):
+        mod_id = str(environ.get(env_key) or "").strip()
+        if mod_id.startswith(("ollama_chat/", "ollama/", "openai/")):
+            prov = "openai" if mod_id.startswith("openai/") else "ollama_chat"
+            entries[mod_id] = {
+                **zero_base,
+                "litellm_provider": prov,
+                "max_input_tokens": max_in,
+                "max_output_tokens": max_out,
+                "max_tokens": max_out,
+            }
+    return entries
+
+
+def buildFilteredCostMap(
+    raw_map: Optional[Mapping[str, Any]] = None,
+    environ: Optional[Mapping[str, str]] = None,
+    max_bytes: int = _MAX_COST_MAP_BYTES,
+) -> Dict[str, Dict[str, Any]]:
+    """Filter LiteLLM backup pricing below 500 KB and overlay local zero-cost tiers."""
+    env = environ if environ is not None else os.environ
+    source: Mapping[str, Any] = {}
+    if raw_map is not None:
+        source = raw_map
+    else:
+        try:
+            from importlib.resources import files
+
+            backup_path = files("litellm").joinpath(
+                "model_prices_and_context_window_backup.json"
+            )
+            loaded_src = json.loads(backup_path.read_text(encoding="utf-8"))
+            if isinstance(loaded_src, Mapping):
+                source = loaded_src
+        except Exception:
+            source = {}
+
+    filtered: Dict[str, Dict[str, Any]] = {}
+    for key, val in source.items():
+        if isinstance(val, Mapping) and _isRetainedCostKey(str(key)):
+            entry = dict(val)
+            entry.pop("aliases", None)
+            filtered[str(key)] = entry
+
+    cloud_defaults: Mapping[str, Tuple[float, float, int, int, str]] = {
+        "gemini/gemini-2.5-flash-lite": (1e-7, 4e-7, 1048576, 65536, "chat"),
+        "gemini/gemini-2.5-flash": (3e-7, 2.5e-6, 1048576, 65536, "chat"),
+        "gemini/gemini-2.5-pro": (1.25e-6, 1e-5, 1048576, 65536, "chat"),
+        "gemini/gemini-3-flash-preview": (3e-7, 2.5e-6, 1048576, 65536, "chat"),
+        "gemini/gemini-3-pro-preview": (2e-6, 1.2e-5, 1048576, 65536, "chat"),
+        "gemini/gemini-3.1-flash-lite-preview": (1e-7, 4e-7, 1048576, 65536, "chat"),
+        "gemini/gemini-3.1-pro-preview": (2e-6, 1.2e-5, 1048576, 65536, "chat"),
+        "gemini/gemini-embedding-001": (1.5e-7, 0.0, 8192, 0, "embedding"),
+    }
+    for c_key, (in_c, out_c, max_in, max_out, mode) in cloud_defaults.items():
+        filtered.setdefault(
+            c_key,
+            {
+                "litellm_provider": "gemini",
+                "input_cost_per_token": in_c,
+                "output_cost_per_token": out_c,
+                "max_input_tokens": max_in,
+                "max_output_tokens": max_out,
+                "mode": mode,
+                "supports_function_calling": mode == "chat",
+            },
+        )
+
+    local_entries = buildLocalTierCostEntries(env)
+    protected = set(local_entries.keys()) | set(cloud_defaults.keys()) | {"sample_spec"}
+    filtered.update(local_entries)
+
+    removable = sorted((k for k in filtered if k not in protected), reverse=True)
+    while removable and len(json.dumps(filtered, indent=2).encode("utf-8")) > max_bytes:
+        filtered.pop(removable.pop(0), None)
+    return filtered
+
+
+def writeFilteredCostMap(
+    output_path: str | Path,
+    environ: Optional[Mapping[str, str]] = None,
+    raw_map: Optional[Mapping[str, Any]] = None,
+    max_bytes: int = _MAX_COST_MAP_BYTES,
+) -> Path:
+    """Compile and persist deterministic <500 KB model_cost_map.json to state."""
+    dest = Path(output_path).expanduser().resolve()
+    filtered = buildFilteredCostMap(
+        raw_map=raw_map, environ=environ, max_bytes=max_bytes
+    )
+    rendered = json.dumps(filtered, indent=2, sort_keys=True) + "\n"
+    encoded = rendered.encode("utf-8")
+    if len(encoded) > max_bytes:
+        raise ValueError(f"Filtered cost map exceeded {max_bytes}B ({len(encoded)}B).")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.is_file() or dest.read_text(encoding="utf-8") != rendered:
+        dest.write_text(rendered, encoding="utf-8")
+    print(
+        f"[COST-MAP] Ready at {dest} ({len(filtered)} models, {len(encoded)} bytes).",
+        flush=True,
+    )
+    return dest
+
+
+def applyFilteredCostMap(environ: Mapping[str, str]) -> Dict[str, Dict[str, Any]]:
+    """Bind filtered cost map into litellm.model_cost and local reload hooks."""
+    global _ORIG_LOAD_LOCAL_COST_MAP
+    cost_path = Path(
+        str(environ.get("LITELLM_COST_MAP_PATH") or "/app/model_cost_map.json")
+    )
+    loaded: Optional[Dict[str, Dict[str, Any]]] = None
+    if cost_path.is_file():
+        try:
+            raw = json.loads(cost_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and raw:
+                loaded = dict(raw)
+        except (OSError, ValueError):
+            loaded = None
+
+    filtered = (
+        {**loaded, **buildLocalTierCostEntries(environ)}
+        if loaded is not None
+        else buildFilteredCostMap(None, environ)
+    )
+    if _HAS_LITELLM and litellm is not None:
+        from litellm.litellm_core_utils.get_model_cost_map import GetModelCostMap
+
+        if _ORIG_LOAD_LOCAL_COST_MAP is None:
+            _ORIG_LOAD_LOCAL_COST_MAP = GetModelCostMap.load_local_model_cost_map
+        litellm.model_cost = copy.deepcopy(filtered)
+        GetModelCostMap.load_local_model_cost_map = staticmethod(  # type: ignore[method-assign]
+            lambda _m=filtered: copy.deepcopy(_m)
+        )
+        GetModelCostMap._backup_model_count = len(filtered)
+        try:
+            from litellm.cost_calculator import _invalidate_model_cost_lowercase_map
+
+            _invalidate_model_cost_lowercase_map()
+        except Exception:
+            pass
+    return filtered
+
 def prepareRuntimeArgs(
     argv: Sequence[str],
     environ: Mapping[str, str],
     runtime_cfg_path: str = "/tmp/litellm_runtime_config.yaml",
 ) -> List[str]:
-    """Write runtime config when multi-node or mesh-IP rewrites are active."""
+    """Handle --write-cost-map CLI or write expanded runtime proxy config."""
     args = list(argv)
+    if "--write-cost-map" in args:
+        flag_idx = args.index("--write-cost-map")
+        if flag_idx + 1 >= len(args):
+            raise ValueError("--write-cost-map requires an output file path.")
+        writeFilteredCostMap(args[flag_idx + 1], environ=environ)
+        raise SystemExit(0)
+
     for idx, tok in enumerate(args):
         cfg_arg: Optional[str] = None
         inline = False
@@ -296,9 +591,10 @@ def prepareRuntimeArgs(
 
 
 def registerOllamaModels(environ: Mapping[str, str]) -> None:
-    """Register active ollama_chat and local openai/ vLLM tags for tool calls."""
+    """Apply filtered cost map and register local runner tags for tool calls."""
     if not _HAS_LITELLM or litellm is None:
         return
+    applyFilteredCostMap(environ)
     candidates = {
         "ollama_chat/gemma4:e4b",
         str(environ.get("SIMPLE_MODEL_ID") or "").strip(),
@@ -311,12 +607,16 @@ def registerOllamaModels(environ: Mapping[str, str]) -> None:
             registry[model_id] = {
                 "litellm_provider": "ollama_chat",
                 "mode": "chat",
+                "input_cost_per_token": 0.0,
+                "output_cost_per_token": 0.0,
                 "supports_function_calling": True,
             }
         elif model_id.startswith("openai/"):
             registry[model_id] = {
                 "litellm_provider": "openai",
                 "mode": "chat",
+                "input_cost_per_token": 0.0,
+                "output_cost_per_token": 0.0,
                 "supports_function_calling": True,
             }
     if registry:

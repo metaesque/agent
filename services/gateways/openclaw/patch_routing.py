@@ -279,14 +279,21 @@ def _collectAllowedOrigins(port: str) -> List[str]:
 def applyBaselineGatewayConfig(
     data: MutableMapping[str, Any], settings: Mapping[str, str]
 ) -> None:
-    """Configure gateway auth, origins, loop detection, SearXNG, and LiteLLM."""
+    """Configure gateway auth, proxies, hooks, loop detection, and LiteLLM."""
     port = str(settings.get("OPENCLAW_PORT") or "18789")
     proxy_key = str(
         settings.get("ACTIVE_PROXY_KEY") or "metaclaw_secure_bypass_token"
     )
     enable_dev = str(settings.get("METACLAW_ADMIN") or "false").lower() == "true"
 
-    setdefaultPath(data, ["gateway"])["mode"] = "local"
+    gw_cfg = setdefaultPath(data, ["gateway"])
+    gw_cfg["mode"] = "local"
+    trusted = list(gw_cfg.get("trustedProxies") or [])
+    for proxy_cidr in ("127.0.0.1", "172.16.0.0/12", "100.64.0.0/10"):
+        if proxy_cidr not in trusted:
+            trusted.append(proxy_cidr)
+    gw_cfg["trustedProxies"] = trusted
+
     setdefaultPath(data, ["agents", "defaults", "experimental"])[
         "localModelLean"
     ] = False
@@ -307,9 +314,8 @@ def applyBaselineGatewayConfig(
     )
     setdefaultPath(data, ["gateway", "auth"])["token"] = proxy_key
 
-    gw_map = data.get("gateway")
-    if isinstance(gw_map, MutableMapping) and "tools" in gw_map:
-        del gw_map["tools"]
+    if "tools" in gw_cfg:
+        del gw_cfg["tools"]
 
     setdefaultPath(data, ["tools", "sessions"])["visibility"] = "all"
     setdefaultPath(data, ["tools", "agentToAgent"])["enabled"] = True
@@ -338,7 +344,9 @@ def applyBaselineGatewayConfig(
         else f"http://{srch_host}:{srch_port}"
     )
     entries = setdefaultPath(plugins, ["entries"])
-    setdefaultPath(entries, ["metaclaw-routing"])["enabled"] = True
+    mc_entry = setdefaultPath(entries, ["metaclaw-routing"])
+    mc_entry["enabled"] = True
+    setdefaultPath(mc_entry, ["hooks"])["allowConversationAccess"] = True
     searx_entry = setdefaultPath(entries, ["searxng"])
     searx_entry["enabled"] = True
     setdefaultPath(searx_entry, ["config", "webSearch"])["baseUrl"] = searx_url

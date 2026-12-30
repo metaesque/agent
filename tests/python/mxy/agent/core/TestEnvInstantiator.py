@@ -126,26 +126,38 @@ class TestEnvInstantiator(unittest.TestCase):
             )
 
     def test_instantiateDir_prompt(self) -> None:
-        """Capture interactive input into SecretStore and state/agent/.env."""
+        """Capture interactive input and keep empty defaults blank on Enter."""
         with tempfile.TemporaryDirectory() as td:
             parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
             prov = agent_root / "services" / "proxies" / "litellm"
             (prov / ".env.template").write_text(
                 "GEMINI_API_KEY=change_me_to_GEMINI_API_KEY[]\n"
+                "SIMPLE_MODEL_API_BASE=change_me_to_ENDPOINT_BASE_URL[]\n"
                 "ACTIVE_PROXY_KEY=change_me_to_AUTO_PASSWORD_SK\n",
                 encoding="utf-8",
             )
-            answers = iter(["test-gem-key", ""])
+            prompts: list[str] = []
+            answers = iter(["test-gem-key", "", ""])
+
+            def _fakeInput(prompt_text: str) -> str:
+                prompts.append(prompt_text)
+                return next(answers)
+
             inst = core.EnvInstantiator(
                 agent_root=agent_root,
                 secret_store=store,
                 environ={},
-                input_fn=lambda _p: next(answers),
+                input_fn=_fakeInput,
                 keep_legacy_json=False,
             )
             inst.instantiateDir(prov, interactive=True)
+            self.assertFalse("[GEMINI_API_KEY]" in prompts[0])
+            self.assertFalse("[ENDPOINT_BASE_URL]" in prompts[1])
+            self.assertTrue("(empty default)" in prompts[0])
+            self.assertTrue("(empty default; ENDPOINT_BASE_URL)" in prompts[1])
             saved = store.loadScope(prov)
             self.assertEqual(saved["GEMINI_API_KEY"], "test-gem-key")
+            self.assertEqual(saved["SIMPLE_MODEL_API_BASE"], "")
             self.assertTrue(str(saved["ACTIVE_PROXY_KEY"]).startswith("sk-"))
             self.assertFalse((prov / ".env").exists())
             self.assertTrue(

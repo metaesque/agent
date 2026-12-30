@@ -26,7 +26,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - syncCluster(self, profile_path: Optional[str | Path] = None, force_hard: bool = False, dry_run: bool = False, skip_config: bool = False, verbose: bool = False) -> Dict[str, Any] - Fast-forward cluster Git worktrees, rsync config, and enforce SHA parity.
   - statusCluster(self, profile_path: Optional[str | Path] = None, fetch_remote: bool = False, show_services: bool = False, verbose: bool = False) -> Dict[str, Any] - Verify cross-node Git SHA parity and optionally run service diagnostics.
 
-### agent/lib/python/mxy/agent/core/EnvInstantiator.py (297 lines, 11,113 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestEnvInstantiator.py))
+### agent/lib/python/mxy/agent/core/EnvInstantiator.py (303 lines, 11,280 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestEnvInstantiator.py))
 
 - Summary: Zero-CWD .env template renderer backed by isolated SecretStore.
 - WMC Imports: mxy.core (platform)
@@ -55,7 +55,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveProfilePath(cls, agent_root: Optional[str | Path] = None, profile_path: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve cluster profile.json in state/agent with legacy fallback.
   - resolveAutoPwd(cls, target_dir: str | Path, explicit_default: Optional[str] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve AUTO_PWD template placeholders relative to parent or service dir.
 
-### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (722 lines, 30,577 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
+### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (712 lines, 29,802 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
 
 - Summary: Zero-CWD node service symlink, provider secret, and cluster DNS enforcer.
 - WMC Imports: mxy.core (platform)
@@ -65,7 +65,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - isAmdApuLinux(cls, hw_dict: Mapping[str, Any], cpuinfo_text: Optional[str] = None, cpuinfo_path: str | Path = '/proc/cpuinfo') -> bool - Return True when Linux node hardware requires Ollama Vulkan iGPU.
   - loadServicesMap(self) -> Dict[str, Dict[str, Any]] - Load service UID metadata from services/*/.service.json files.
   - resolveComputeUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], port: int = 11434) -> List[str] - Collect deduplicated Ollama base URLs across active compute nodes.
-  - resolveTierUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], ollama_port: int = 11434, vllm_port: int = 8000) -> Dict[str, List[str]] - Resolve Dual-Spark vLLM primary URLs and Ollama specialty URLs.
+  - resolveTierUrls(cls, cluster_nodes: Sequence[Mapping[str, Any]], ollama_port: int = 11434, vllm_port: int = 8000) -> Dict[str, List[str]] - Resolve Dual-Spark vLLM primary URLs and Ollama compute URLs.
   - resolveMeshBindIp(cls, my_node: Mapping[str, Any], cluster_nodes: Sequence[Mapping[str, Any]]) -> str - Resolve host bind IP preferring Tailscale CGNAT/mesh IP over loopback.
   - writeClusterDns(self, profile: Mapping[str, Any], my_node: Mapping[str, Any]) -> Path - Render state/agent/.env.cluster ACTIVE_<SVC>_HOST and MESH_BIND_IP.
   - reconcile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Reconcile symlinks, provider secrets, state .env files, and DNS.

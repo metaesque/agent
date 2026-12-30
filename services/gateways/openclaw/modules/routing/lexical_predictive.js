@@ -49,8 +49,17 @@ export function extractPromptText(content) {
         if (direct !== undefined && direct !== content) {
             return extractPromptText(direct);
         }
+        if (Array.isArray(content.messages)) {
+            for (let idx = content.messages.length - 1; idx >= 0; idx -= 1) {
+                const msg = content.messages[idx];
+                if (msg && msg.role === 'user') {
+                    return extractPromptText(msg.content ?? msg.text);
+                }
+            }
+        }
+        return '';
     }
-    return JSON.stringify(content).trim();
+    return String(content).trim();
 }
 
 /** Read routing_meta.json from metaDir without throwing when absent. */
@@ -123,8 +132,19 @@ export async function resolveModelOverride(event, ctx, options = {}) {
         return null;
     }
 
-    const userPrompt = extractPromptText(event?.prompt ?? event);
-    if (!userPrompt) return null;
+    const userPrompt = extractPromptText(event);
+    if (!userPrompt) {
+        const evtKeys = (
+            event && typeof event === 'object'
+                ? Object.keys(event).join(',') || 'none'
+                : typeof event
+        );
+        logFn(
+            `[ROUTING] Empty prompt for '${agentId}' (keys=${evtKeys}); `
+            + 'keeping base model (verify hooks.allowConversationAccess).',
+        );
+        return null;
+    }
     const promptLower = userPrompt.toLowerCase();
 
     if (/\bheartbeat\b/.test(promptLower) || promptLower.includes('heartbeat.md')) {

@@ -142,10 +142,16 @@ class EnvInstantiator:
             else:
                 val = "TEARDOWN_DUMMY_VALUE"
         else:
-            display = computed_val if computed_val else identifier
-            suffix = f" [{display}]" if display else ""
+            if computed_val:
+                suffix = f" [{computed_val}]"
+            elif identifier and identifier != var_name:
+                suffix = f" (empty default; {identifier})"
+            else:
+                suffix = " (empty default)"
             try:
-                typed = self._input_fn(f"Enter value for {var_name}{suffix}: ").strip()
+                typed = self._input_fn(
+                    f"Enter value for {var_name}{suffix}: "
+                ).strip()
             except EOFError:
                 typed = ""
             val = typed if typed else computed_val

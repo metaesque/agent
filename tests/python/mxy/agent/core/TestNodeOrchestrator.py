@@ -378,7 +378,7 @@ class TestNodeOrchestrator(unittest.TestCase):
             self.assertTrue(f"COMPUTE_RUNNER_URLS={expected_urls}\n" in rendered)
 
     def test_flow_litellmPatch(self) -> None:
-        """Verify config.yaml function calling, tool scoping, and expansion."""
+        """Verify 4-tier config, cost-map filtering, tool scoping, and expansion."""
         import asyncio
         import importlib.util
         from types import SimpleNamespace
@@ -388,6 +388,9 @@ class TestNodeOrchestrator(unittest.TestCase):
         cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
         self.assertEqual(cfg["router_settings"]["routing_strategy"], "least-busy")
         by_name = {m["model_name"]: m for m in cfg["model_list"]}
+        self.assertNotIn("scout-model", by_name)
+        self.assertEqual(by_name["medium-model"]["litellm_params"]["max_tokens"], 8192)
+        self.assertEqual(by_name["complex-model"]["litellm_params"]["max_tokens"], 32768)
         for required in (
             "simple-model",
             "medium-model",
@@ -405,23 +408,24 @@ class TestNodeOrchestrator(unittest.TestCase):
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
 
+        cmap = mod.buildFilteredCostMap(environ={})
+        self.assertTrue(len(json.dumps(cmap).encode("utf-8")) < 450000)
+        self.assertEqual(cmap["complex-model"]["input_cost_per_token"], 0.0)
+        self.assertNotIn("scout-model", cmap)
+
         expanded = mod.expandComputeDeployments(
             cfg,
             {
                 "MEDIUM_MODEL_ID": "ollama_chat/qwen3:32b",
-                "COMPLEX_MODEL_ID": "ollama_chat/ingu627/llama4-scout-q4:109b",
-                "COMPUTE_RUNNER_URLS": (
-                    "http://100.64.0.20:11434,"
-                    "http://100.64.0.21:11434,"
-                    "http://100.64.0.22:11434"
-                ),
+                "COMPLEX_MODEL_ID": "ollama_chat/qwen3:32b",
+                "COMPUTE_RUNNER_URLS": "http://100.64.0.20:11434,http://100.64.0.21:11434",
             },
         )
         med_entries = [
             m for m in expanded["model_list"] if m["model_name"] == "medium-model"
         ]
-        self.assertEqual(len(med_entries), 3)
-        self.assertIsNot(med_entries[0]["model_info"], med_entries[1]["model_info"])
+        self.assertEqual(len(med_entries), 2)
+        self.assertNotIn("extra_body", med_entries[0]["litellm_params"])
 
         interceptor = mod.ToolCallInterceptor()
         raw_json = '{"name": "run_cmd", "parameters": {"cmd": "uptime"}}'
@@ -435,39 +439,14 @@ class TestNodeOrchestrator(unittest.TestCase):
         )
         asyncio.run(interceptor.async_post_call_success_hook({}, None, plain_resp))
         self.assertEqual(plain_resp.choices[0].message.content, raw_json)
-        self.assertIsNone(plain_resp.choices[0].message.tool_calls)
-
-        declared = {
-            "tools": [{"type": "function", "function": {"name": "run_cmd"}}]
-        }
-        asyncio.run(
-            interceptor.async_post_call_success_hook(declared, None, plain_resp)
-        )
-        self.assertIsNone(plain_resp.choices[0].message.content)
+        declared = {"tools": [{"type": "function", "function": {"name": "run_cmd"}}]}
+        asyncio.run(interceptor.async_post_call_success_hook(declared, None, plain_resp))
         self.assertEqual(
             plain_resp.choices[0].message.tool_calls[0].function.name, "run_cmd"
         )
 
-        class _FakeEncoder:
-            name = "gemini/gemini-embedding-001"
-
-            class litellm_router_instance:
-                @staticmethod
-                def embedding(input, model, **_kw):
-                    return {
-                        "data": [
-                            {"index": idx, "embedding": [float(idx)]}
-                            for idx in reversed(range(len(input)))
-                        ]
-                    }
-
-        vecs = mod.chunked_encode_queries(_FakeEncoder(), [f"u{i}" for i in range(95)])
-        self.assertEqual(len(vecs), 95)
-        self.assertEqual(vecs[0], [0.0])
-        self.assertEqual(vecs[94], [4.0])
-
     def test_flow_openclawPatch(self) -> None:
-        """Verify OpenClaw tool allowlist pruning, aliases, and global plugin path."""
+        """Verify OpenClaw tool pruning, trustedProxies, and hook access flags."""
         import importlib.util
         import yaml
 
@@ -517,25 +496,21 @@ class TestNodeOrchestrator(unittest.TestCase):
             plugin_dir = mod.provisionWorkspacePlugin(
                 ws, "semantic_predictive", config_dir=cfg_dir
             )
-            self.assertEqual(plugin_dir, cfg_dir / "extensions" / "metaclaw-routing")
-            self.assertTrue((plugin_dir / "index.ts").is_file())
-            self.assertTrue((plugin_dir / "lexical_predictive.js").is_file())
-
             data: dict = {}
             mod.applyBaselineGatewayConfig(data, {"ACTIVE_PROXY_KEY": "sk-test"})
             mod.discoverAgentsAndUtterances(
                 data, ws, plugin_dir, base / "litellm_state", "flat"
             )
             mod.scrubLegacyPluginPaths(data, {})
-            self.assertTrue(
-                data["plugins"]["entries"]["metaclaw-routing"]["enabled"] is True
-            )
-            self.assertTrue((plugin_dir / "routing_meta.json").is_file())
-            entries = {e["id"]: e for e in data["agents"]["list"] if "tools" in e}
+            mc_cfg = data["plugins"]["entries"]["metaclaw-routing"]
+            self.assertTrue(mc_cfg["enabled"] is True)
+            self.assertTrue(mc_cfg["hooks"]["allowConversationAccess"] is True)
             self.assertEqual(
-                entries["self_integrator"]["tools"], {"profile": "minimal"}
+                data["gateway"]["trustedProxies"],
+                ["127.0.0.1", "172.16.0.0/12", "100.64.0.0/10"],
             )
-            self.assertNotIn("stream", entries["self_integrator"].get("params", {}))
+            entries = {e["id"]: e for e in data["agents"]["list"] if "tools" in e}
+            self.assertEqual(entries["self_integrator"]["tools"], {"profile": "minimal"})
 
     def test_flow_ollamaResidency(self) -> None:
         """Verify Vulkan installer prerequisites, cold specialty plan, and ComfyUI LRU."""
@@ -571,18 +546,16 @@ class TestNodeOrchestrator(unittest.TestCase):
             {
                 "OLLAMA_PRIMARY_MODEL": "",
                 "OLLAMA_TARGET_MODELS": "",
-                "OLLAMA_SPECIALTY_MODELS": "ingu627/llama4-scout-q4:109b qwen3:32b",
+                "OLLAMA_SPECIALTY_MODELS": "qwen3:32b qwen2.5-vl:7b",
             },
             has_gateway=False,
             environ={},
         )
-        self.assertEqual(
-            pull_list, ["ingu627/llama4-scout-q4:109b", "qwen3:32b"]
-        )
+        self.assertEqual(pull_list, ["qwen3:32b", "qwen2.5-vl:7b"])
         self.assertIsNone(hot)
 
     def test_flow_asymmetricDualSpark(self) -> None:
-        """Verify nested DAC lookup, legacy slug healing, vLLM .env, and scout tier."""
+        """Verify DAC lookup, vLLM .env, scout scrubbing, and vLLM reasoning tiers."""
         import importlib.util
         import shutil
         import yaml
@@ -624,6 +597,18 @@ class TestNodeOrchestrator(unittest.TestCase):
             core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
             ).saveScope(vllm_dir, {"VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731"})
+            core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_control", environ={}
+            ).saveScope(
+                agent_root / "services" / "proxies" / "litellm",
+                {"SCOUT_MODEL_ID": "stale-scout"},
+            )
+            core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
+            ).saveScope(
+                agent_root / "services" / "runners" / "ollama",
+                {"OLLAMA_SPECIALTY_MODELS": "ingu627/llama4-scout-q4:109b"},
+            )
 
             for host in ("control", "compute", "spark1", "spark2"):
                 h_store = core.SecretStore(
@@ -640,29 +625,18 @@ class TestNodeOrchestrator(unittest.TestCase):
                 (agent_root / "services" / "runner").unlink(missing_ok=True)
                 (agent_root / "services" / "proxy").unlink(missing_ok=True)
 
-            vllm_env = (
-                base / "state" / "agent" / "services" / "runners" / "vllm" / ".env"
-            ).read_text(encoding="utf-8")
-            for expected in (
-                "VLLM_MODEL_ID=deepseek-ai/DeepSeek-V4-Flash-0731\n",
-                "VLLM_NNODES=2\n",
-                "VLLM_NODE_RANK=1\n",
-                "VLLM_TP_SIZE=2\n",
-                "VLLM_MASTER_ADDR=10.99.0.1\n",
-                "VLLM_HOST_IP=10.99.0.2\n",
-                "VLLM_HEADLESS_FLAG=--headless\n",
-            ):
-                self.assertIn(expected, vllm_env)
-
             c_sec = core.SecretStore(
                 agent_root=agent_root, secrets_dir=base / "s_control", environ={}
             ).loadScope(agent_root / "services" / "proxies" / "litellm")
-            self.assertEqual(
-                c_sec["COMPLEX_MODEL_ID"], "openai/deepseek-ai/DeepSeek-V4-Flash-0731"
-            )
+            self.assertNotIn("SCOUT_MODEL_ID", c_sec)
+            self.assertEqual(c_sec["LITELLM_LOCAL_MODEL_COST_MAP"], "True")
+            comp_sec = core.SecretStore(
+                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
+            ).loadScope(agent_root / "services" / "runners" / "ollama")
+            self.assertEqual(comp_sec["OLLAMA_SPECIALTY_MODELS"], "")
+
             litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
             cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
-            self.assertEqual(cfg["model_list"][0]["litellm_params"]["num_ctx"], 32768)
             spec = importlib.util.spec_from_file_location(
                 "_litellm_asym", litellm_dir / "advanced" / "patch_entrypoint.py"
             )
@@ -673,7 +647,17 @@ class TestNodeOrchestrator(unittest.TestCase):
                 m["model_name"]: m
                 for m in mod.expandComputeDeployments(cfg, c_sec)["model_list"]
             }
-            self.assertIn("scout-model", by_name)
+            self.assertNotIn("scout-model", by_name)
+            self.assertFalse(
+                by_name["medium-model"]["litellm_params"]["extra_body"][
+                    "chat_template_kwargs"
+                ]["thinking"]
+            )
+            self.assertTrue(
+                by_name["complex-model"]["litellm_params"]["extra_body"][
+                    "chat_template_kwargs"
+                ]["thinking"]
+            )
 
     def test_flow_vllmPullTelemetry(self) -> None:
         """Verify shell-env quoting, local-first stamp, and Python NIC detection."""

@@ -33,6 +33,44 @@ test('pass_through registers zero runtime hook interceptors', () => {
     assert.equal(api.handlers.size, 0);
 });
 
+test('lexical_predictive logs empty prompt envelopes without calling judge', async () => {
+    assert.equal(extractPromptText({ agentId: 'main' }), '');
+    assert.equal(
+        extractPromptText({
+            messages: [
+                { role: 'assistant', content: 'Ready.' },
+                { role: 'user', content: 'Check cluster conduits' },
+            ],
+        }),
+        'Check cluster conduits',
+    );
+
+    const logs = [];
+    let fetchCount = 0;
+    const mockFetch = async () => {
+        fetchCount += 1;
+        throw new Error('Judge must not run on empty prompt');
+    };
+
+    const blankRes = await resolveModelOverride(
+        { prompt: '   ' },
+        { agentId: 'main' },
+        { routingMeta: {}, logFn: (line) => logs.push(line), fetchFn: mockFetch },
+    );
+    assert.equal(blankRes, null);
+
+    const strippedRes = await resolveModelOverride(
+        { agentId: 'openclaw' },
+        { agentId: 'openclaw' },
+        { routingMeta: {}, logFn: (line) => logs.push(line), fetchFn: mockFetch },
+    );
+    assert.equal(strippedRes, null);
+    assert.equal(fetchCount, 0);
+    assert.equal(logs.length, 2);
+    assert.ok(logs[0].includes("Empty prompt for 'main' (keys=prompt)"));
+    assert.ok(logs[1].includes("Empty prompt for 'openclaw' (keys=agentId)"));
+});
+
 test('lexical_predictive resolves ctx.agentId, fences, and leaf bypass', async () => {
     assert.equal(resolveAgentId({ prompt: 'hi' }, { agentId: 'generalist' }), 'generalist');
     assert.equal(

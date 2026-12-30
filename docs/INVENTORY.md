@@ -1,8 +1,8 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 377 (5.13M)
+Scope: agent | Listed Files: 362 (1.84M)
 
 ## agent (6 files, 526.4K)
-- .gitignore | 734B 57L
+- .gitignore | 754B 58L
 - LICENSE | 10.5K 190L
 - Makefile | 28.1K 627L
 - openclaw_releases.md | 482.6K 2464L
@@ -57,14 +57,14 @@ Scope: agent | Listed Files: 377 (5.13M)
 ## agent/bin/legacy (1 files, 8.6K)
 - meta_sync.py | 8.6K 212L | cli; fn:get_manifest_files,do_push,do_pull,+1
 
-## agent/docs (11 files, 106.1K)
-- AGENTS.md | 3.7K 57L
+## agent/docs (11 files, 108.0K)
+- AGENTS.md | 4.1K 62L
 - AUDIT_ARGON_P0.md | 5.6K 86L
 - CHANGELOG.md | 7.4K 165L
 - CLI.md | 17.5K 378L
 - CORE.files | 1.2K bin
-- DECISIONS.md | 14.3K 254L
-- DESIGN.md | 8.4K 135L
+- DECISIONS.md | 15.7K 273L
+- DESIGN.md | 8.6K 138L
 - IMPLEMENTATION.md | 8.8K 154L
 - INTERFACE.md | 23.1K 187L
 - Makefile | 260B 12L
@@ -129,12 +129,12 @@ Scope: agent | Listed Files: 377 (5.13M)
 - IMPLEMENTATION.md | 2.5K 57L
 - ROADMAP.md | 1.9K 47L
 
-## agent/lib/python/mxy/agent/core (6 files, 95.0K)
+## agent/lib/python/mxy/agent/core (6 files, 94.4K)
 - __init__.py | 230B 7L
 - ClusterSyncer.py | 27.7K 734L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
-- EnvInstantiator.py | 10.9K 297L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
+- EnvInstantiator.py | 11.0K 303L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
 - HostPaths.py | 12.2K 318L | ✓test; cls:HostPaths(13m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveExternalDir,resolveSecretsDir,+5)
-- NodeOrchestrator.py | 29.9K 722L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
+- NodeOrchestrator.py | 29.1K 712L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
 - SecretStore.py | 14.1K 393L | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
 
 ## agent/lib/python/mxy/agent/hardware (4 files, 17.8K)
@@ -359,20 +359,20 @@ Scope: agent | Listed Files: 377 (5.13M)
 ## agent/services/gateways/nullclaw (1 files, 1.1K)
 - index.md | 1.1K 21L
 
-## agent/services/gateways/openclaw (7 files, 40.2K)
+## agent/services/gateways/openclaw (7 files, 40.4K)
 - .gitignore | 8B 1L
 - auto_approve.py | 5.2K 169L | cli; fn:buildParser,isHeadless,getPendingUuids,+1
-- docker-compose.yml | 1.2K 33L
+- docker-compose.yml | 1.1K 32L
 - index.md.fixme | 4.9K bin
 - index.template.md | 344B 12L
 - Makefile | 8.6K 161L
-- patch_routing.py | 20.0K 588L | cli; fn:resolveAgentTools,buildParser,setdefaultPath,+7
+- patch_routing.py | 20.3K 596L | cli; fn:resolveAgentTools,buildParser,setdefaultPath,+7
 
 ## agent/services/gateways/openclaw/bin (1 files, 8B)
 - .gitignore | 8B 1L
 
-## agent/services/gateways/openclaw/modules/routing (4 files, 15.1K)
-- lexical_predictive.js | 7.7K 198L | fn:logLine,extractPromptText,loadRoutingMeta,+4
+## agent/services/gateways/openclaw/modules/routing (4 files, 15.8K)
+- lexical_predictive.js | 8.4K 218L | fn:logLine,extractPromptText,loadRoutingMeta,+4
 - package.json | 23B 3L | json:dict(type)
 - pass_through.js | 553B 12L
 - semantic_predictive.js | 6.9K 185L | fn:cosineSimilarity,clearEmbeddingCache,getSkillEmbeddings,+1
@@ -455,20 +455,20 @@ Scope: agent | Listed Files: 377 (5.13M)
 ## agent/services/proxies/helicone (1 files, 1.4K)
 - index.md | 1.4K 26L
 
-## agent/services/proxies/litellm (8 files, 46.5K)
+## agent/services/proxies/litellm (8 files, 47.7K)
 - .gitignore | 13B 1L
-- config.yaml | 5.3K 165L
-- docker-compose.yml | 1.5K 36L
+- config.yaml | 5.6K 180L
+- docker-compose.yml | 1.7K 39L
 - index.md | 1.7K 31L
-- Makefile | 2.3K 49L
+- Makefile | 3.0K 61L
 - utterances-agents.yaml | 9.7K 219L
 - utterances-interests.yaml | 12.8K 175L
 - utterances-tiers.yaml | 13.2K 184L
 
-## agent/services/proxies/litellm/advanced (6 files, 35.7K)
+## agent/services/proxies/litellm/advanced (6 files, 45.9K)
 - entrypoint.sh | 434B 12L
 - generate_router.py | 4.8K 162L | cli; fn:buildParser,resolvePaths,main
-- patch_entrypoint.py | 13.8K 381L | cli; cls:ToolCallInterceptor(1m:async_post_call_success_hook); fn:chunked_encode_queries,extractDeclaredTools,parseToolPayload,+3
+- patch_entrypoint.py | 24.0K 681L | cli; cls:ToolCallInterceptor(1m:async_post_call_success_hook); fn:chunked_encode_queries,extractDeclaredTools,parseToolPayload,+7
 - plot_clusters.py | 8.0K 242L | cli; fn:buildParser,loadProxySettings,resolveProxyEndpoints,+3
 - test_thresholds.py | 7.2K 191L | cli; fn:buildParser,loadProxySettings,resolveProxyEndpoints,+3
 - upgrade_proxy.sh | 1.5K 55L
@@ -696,17 +696,17 @@ Scope: agent | Listed Files: 377 (5.13M)
 ## agent/services/visualizers/signoz (1 files, 30B)
 - index.md | 30B 3L
 
-## agent/tests/javascript (1 files, 5.6K)
-- TestOpenclawRouting.test.mjs | 5.6K 169L
+## agent/tests/javascript (1 files, 6.9K)
+- TestOpenclawRouting.test.mjs | 6.9K 207L
 
 ## agent/tests/python (1 files, 6.0K)
 - TestMagentHarness.py | 6.0K 167L | cli; cls:_MockHarnessService(6m),TestMagentHarness(3m)
 
-## agent/tests/python/mxy/agent/core (5 files, 78.2K)
+## agent/tests/python/mxy/agent/core (5 files, 78.6K)
 - TestClusterSyncer.py | 14.6K 382L | cli; cls:TestClusterSyncer(12m)
-- TestEnvInstantiator.py | 10.6K 250L | cli; cls:TestEnvInstantiator(8m)
+- TestEnvInstantiator.py | 11.1K 262L | cli; cls:TestEnvInstantiator(8m)
 - TestHostPaths.py | 10.8K 264L | cli; cls:TestHostPaths(15m)
-- TestNodeOrchestrator.py | 30.6K 734L | cli; cls:TestNodeOrchestrator(15m)
+- TestNodeOrchestrator.py | 30.4K 718L | cli; cls:TestNodeOrchestrator(15m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
 
 ## agent/tests/python/mxy/agent/hardware (3 files, 19.5K)
@@ -722,20 +722,3 @@ Scope: agent | Listed Files: 377 (5.13M)
 - TestClusterPlanner.py | 14.0K 353L | cli; cls:TestClusterPlanner(8m)
 - TestDocCompiler.py | 7.3K 182L | cli; cls:TestDocCompiler(7m)
 - TestServiceCatalog.py | 7.6K 183L | cli; cls:TestServiceCatalog(8m)
-
-## agent/tmp (15 files, 3.30M)
-- DOCS.files | 386B bin
-- docs.txt | 144.4K 3150L
-- docs2.txt | 153.7K 2766L
-- flow.dot | 5.0K 143L
-- flow.pdf | 60.8K bin
-- flow.png | 1.24M bin
-- flow.svg | 30.4K bin
-- metaclaw.txt | 237.8K 6000L
-- metaclaw2.txt | 276.9K 6283L
-- metaclaw3.txt | 248.4K 6172L
-- metaclaw4.txt | 278.7K 6472L
-- metaclaw5.txt | 290.1K 6172L
-- metaclaw6.txt | 64.8K 1609L
-- openclaw_upgrade_2026_12_23.md | 322B 4L
-- workspace.txt | 322.3K 5835L

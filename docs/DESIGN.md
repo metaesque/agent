@@ -79,15 +79,15 @@ wrapper magent, reserved local BorgWebServer port 7713).
 
 ## 4. Asymmetric Compute Runners, APU Vulkan, and ClawDisk Mesh
 
-- **Asymmetric Dual-Spark vLLM and Media-Dedicated APU Topology:** ClusterPlanner
-  and NodeOrchestrator assign bare-metal Ollama on control (pinning gemma4:e4b
-  for judge-model and simple-model), containerized tensor-parallel vLLM over
-  point-to-point 200GbE ConnectX-7 RoCEv2 across chained NVIDIA GB10 nodes
-  (serving concurrent PagedAttention batches for medium-model and
-  complex-model), and media runners (ComfyUI with LRU VRAM caching, Stable
-  Audio, and CPU Kokoro TTS) on unified-memory APU compute nodes alongside
-  on-demand cold-swap specialty Ollama checkpoints (scout-model with 15-minute
-  idle eviction).
+- **Asymmetric Dual-Spark vLLM and Media-Dedicated APU Topology:**
+  ClusterPlanner and NodeOrchestrator assign bare-metal Ollama on control
+  (pinning gemma4:e4b for judge-model and simple-model), containerized
+  tensor-parallel vLLM over point-to-point 200GbE ConnectX-7 RoCEv2 across
+  chained NVIDIA GB10 nodes (serving concurrent PagedAttention batches for
+  medium-model with fast non-thinking budgets and complex-model with 32k output
+  and deep reasoning enabled), and media runners (ComfyUI with LRU VRAM
+  caching, Stable Audio, and CPU Kokoro TTS) on unified-memory APU compute
+  nodes without UMA contention from retired checkpoint-named tiers.
 - **Linux HWE and AMD APU Vulkan Acceleration:** Bleeding-edge RDNA 3.5 APUs
   require Linux 7.0+ HWE kernels and bypass ROCm PCI-ID and SVM limits via
   OLLAMA_VULKAN=1, OLLAMA_IGPU_ENABLE=1, and ROCR_VISIBLE_DEVICES=none (never
@@ -105,24 +105,27 @@ wrapper magent, reserved local BorgWebServer port 7713).
 
 ## 5. Observability, Persona Schema, and Two-Stage Prompt Routing
 
-- **Decoupled Telemetry and Host Introspection:** Edge Fluent Bit forwarders and
-  Telegraf collectors (using read-only /hostfs chroot escapes for driverless GPU
-  and Kasa unicast power scraping) stream logs and metrics to central
-  VictoriaLogs and VictoriaMetrics stores queried by Grafana and wrapped by
-  ServiceProbe.
+- **Decoupled Telemetry and Host Introspection:** Edge Fluent Bit forwarders
+  and Telegraf collectors (using read-only /hostfs chroot escapes for
+  driverless GPU and Kasa unicast power scraping) stream logs and metrics to
+  central VictoriaLogs and VictoriaMetrics stores queried by Grafana and
+  wrapped by ServiceProbe.
 - **Workspace Persona Split and Bounded ReAct Loops:** Each workspace persona
   separates infrastructure metadata (workspace/agents/TEAM/NAME.yaml declaring
   model, token/temperature constraints, tools, skill_signature, and is_lead)
   from mutable Markdown state (NAME/{SOUL,IDENTITY,SECURITY,MEMORY}.md) under
   canonical TEAM_MEMBER IDs, with explicit ReAct retry ceilings in SECURITY.md
   and registered-tool allowlist intersection in patch_routing.py.
-- **Modular Two-Stage Prompt Routing:** Separates Prompt-to-Agent domain intent
-  from Prompt-to-Model tier selection across free local tiers (simple, medium,
-  complex, scout) and billed cloud fallbacks (frontier). Pluggable OpenClaw
-  hooks (pass_through.js, lexical_predictive.js, semantic_predictive.js) and
-  LiteLLM (<=100-item chunked embeddings, least-busy multi-node expansion,
-  scoped ToolCallInterceptor coercion, reactive fallbacks, and LMArena ELO
-  triplet scraping) protect frontier budgets and hot VRAM residency.
+- **Modular Two-Stage Prompt Routing and Offline Pricing:** Separates
+  Prompt-to-Agent domain intent from Prompt-to-Model tier selection across
+  three free local complexity tiers (simple, medium, complex) plus functional
+  judge-model and billed cloud fallbacks (frontier). Pluggable OpenClaw hooks
+  (pass_through.js, lexical_predictive.js, semantic_predictive.js enabled via
+  hooks.allowConversationAccess) and LiteLLM (<=100-item chunked embeddings,
+  least-busy multi-node expansion, scoped ToolCallInterceptor coercion, < 500
+  KB offline model_cost_map.json under LITELLM_LOCAL_MODEL_COST_MAP=True, and
+  reactive Gemini API fallbacks) protect frontier budgets and hot VRAM
+  residency.
 
 ## 6. Option 1B Python Package Layout and Build Inheritance
 

@@ -31,6 +31,7 @@ data/local/
 external/
 index.html
 index.md
+model_cost_map.json
 ollama-runner/.ollama.pid
 ollama-runner/.updated
 ollama-runner/bin/

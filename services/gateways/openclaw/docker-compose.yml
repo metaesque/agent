@@ -21,7 +21,6 @@ services:
       - ${SERVICE_ENV_FILE:-.env}
       - ${PROXY_ENV_FILE:-../../proxy/.env}
     environment:
-      - OPENCLAW_CONFIG_FILE=${OPENCLAW_INTERNAL_HOME:-/home/node}/.openclaw/openclaw.config.js
       - OPENCLAW_GATEWAY_TOKEN=${ACTIVE_PROXY_KEY:-metaclaw_secure_bypass_token}
       - OPENCLAW_GATEWAY_CONTROLUI_ALLOWINSECUREAUTH=true
     networks:

@@ -19,10 +19,17 @@ class NodeOrchestrator:
 
     LOCAL_EDGE_SERVICES = frozenset({"collector", "forwarder", "network"})
     LEGACY_LITELLM_KEYS: tuple[str, ...] = (
-        "TIER_0_APIKEY", "TIER_1_APIKEY", "GEMINI_API_KEY_SIMPLE", "GEMINI_API_KEY_MEDIUM",
-        "GEMINI_API_KEY_COMPLEX", "GEMINI_API_KEY_REASONING", "GEMINI_API_KEY_EMBEDDING"
+        "TIER_0_APIKEY",
+        "TIER_1_APIKEY",
+        "GEMINI_API_KEY_SIMPLE",
+        "GEMINI_API_KEY_MEDIUM",
+        "GEMINI_API_KEY_COMPLEX",
+        "GEMINI_API_KEY_REASONING",
+        "GEMINI_API_KEY_EMBEDDING",
+        "SCOUT_MODEL_ID",
+        "SCOUT_MODEL_API_BASE",
+        "SCOUT_MODEL_API_KEY",
     )
-    DEFAULT_SCOUT_MODEL: str = "ingu627/llama4-scout-q4:109b"
     DEFAULT_VLLM_MODEL: str = "deepseek-ai/DeepSeek-V4-Flash-0731"
     LEGACY_VLLM_MODELS: Mapping[str, str] = {
         "unsloth/DeepSeek-V4-Flash-0731": "deepseek-ai/DeepSeek-V4-Flash-0731",
@@ -153,7 +160,7 @@ class NodeOrchestrator:
         ollama_port: int = 11434,
         vllm_port: int = 8000,
     ) -> Dict[str, List[str]]:
-        """Resolve Dual-Spark vLLM primary URLs and Ollama specialty URLs."""
+        """Resolve Dual-Spark vLLM primary URLs and Ollama compute URLs."""
         ollama_urls = cls.resolveComputeUrls(cluster_nodes, port=ollama_port)
         vllm_nodes: List[Mapping[str, Any]] = []
         for node in cluster_nodes:
@@ -181,16 +188,12 @@ class NodeOrchestrator:
             if url not in vllm_urls:
                 vllm_urls.append(url)
 
-        if vllm_urls:
-            med_urls, comp_urls = vllm_urls, vllm_urls
-        else:
-            med_urls, comp_urls = ollama_urls, ollama_urls
+        active_urls = vllm_urls if vllm_urls else ollama_urls
         return {
             "ollama": ollama_urls,
             "vllm": vllm_urls,
-            "medium": med_urls,
-            "complex": comp_urls,
-            "specialty": ollama_urls,
+            "medium": active_urls,
+            "complex": active_urls,
         }
 
     def _readDacIp(self, node: Mapping[str, Any]) -> str:
@@ -317,7 +320,7 @@ class NodeOrchestrator:
         target_medium: str,
         asymmetric_vllm: bool = False,
     ) -> None:
-        """Populate bare-metal Ollama bind IP, Vulkan flags, and hot/cold models."""
+        """Populate bare-metal Ollama bind IP, Vulkan flags, and hot models."""
         planes = my_node.get("planes") or []
         env_data["OLLAMA_HOST"] = self.resolveMeshBindIp(my_node, cluster_nodes)
         for stale in ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES"):
@@ -343,14 +346,14 @@ class NodeOrchestrator:
             if asymmetric_vllm:
                 raw_spec = str(env_data.get("OLLAMA_SPECIALTY_MODELS") or "")
                 spec_tokens = [
-                    t.strip() for t in raw_spec.replace(",", " ").split() if t.strip()
+                    t.strip()
+                    for t in raw_spec.replace(",", " ").split()
+                    if t.strip() and t.strip() != "ingu627/llama4-scout-q4:109b"
                 ]
-                if self.DEFAULT_SCOUT_MODEL not in spec_tokens:
-                    spec_tokens.insert(0, self.DEFAULT_SCOUT_MODEL)
                 env_data["OLLAMA_SPECIALTY_MODELS"] = " ".join(spec_tokens)
                 env_data.setdefault("OLLAMA_KEEP_ALIVE", "15m")
             else:
-                models.extend([med_clean, self.DEFAULT_SCOUT_MODEL])
+                models.append(med_clean)
                 primary = primary or med_clean
                 env_data.setdefault("OLLAMA_KEEP_ALIVE", "-1")
         else:
@@ -424,11 +427,11 @@ class NodeOrchestrator:
         target_medium: str,
         target_complex: str,
         local_bind_ip: str = "127.0.0.1",
-        specialty_urls: Sequence[str] = (),
     ) -> None:
-        """Populate Tier 0/1 cloud or Tier 2+ vLLM primary and Scout specialty URLs."""
+        """Populate Tier 0/1 cloud or Tier 2+ local runner URLs and cost-map flag."""
         for legacy_key in self.LEGACY_LITELLM_KEYS:
             env_data.pop(legacy_key, None)
+        env_data.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
         union_urls = list(dict.fromkeys([*medium_urls, *complex_urls]))
         if tier_val >= 2 and union_urls:
             med_base = str((medium_urls or union_urls)[0])
@@ -451,23 +454,14 @@ class NodeOrchestrator:
                 env_data[f"{prefix}_MODEL_API_KEY"] = (
                     "sk-local-vllm-key" if is_vllm else "sk-local-ollama-key"
                 )
-            if specialty_urls:
-                env_data["SCOUT_MODEL_ID"] = f"ollama_chat/{self.DEFAULT_SCOUT_MODEL}"
-                env_data["SCOUT_MODEL_API_BASE"] = str(specialty_urls[0])
-                env_data["SCOUT_MODEL_API_KEY"] = "sk-local-ollama-key"
-            else:
-                env_data["SCOUT_MODEL_ID"] = env_data["COMPLEX_MODEL_ID"]
-                env_data["SCOUT_MODEL_API_BASE"] = comp_base
-                env_data["SCOUT_MODEL_API_KEY"] = env_data["COMPLEX_MODEL_API_KEY"]
             env_data["MEDIUM_RUNNER_URLS"] = ",".join(medium_urls)
             env_data["COMPLEX_RUNNER_URLS"] = ",".join(complex_urls)
             env_data["COMPUTE_RUNNER_URLS"] = ",".join(union_urls)
         else:
             for prefix, cloud_mod in (
-                ("SIMPLE", "gemini/gemini-2.5-flash-lite"),
+                ("SIMPLE", "gemini/gemini-3.1-flash-lite-preview"),
                 ("MEDIUM", target_medium),
                 ("COMPLEX", target_complex),
-                ("SCOUT", "gemini/gemini-2.5-pro"),
             ):
                 env_data[f"{prefix}_MODEL_ID"] = cloud_mod
                 env_data[f"{prefix}_MODEL_API_BASE"] = ""
@@ -560,13 +554,10 @@ class NodeOrchestrator:
         t_simple = "ollama/gemma4:e4b"
         if tier_val >= 2 and (t_urls["medium"] or t_urls["complex"]):
             t_med = f"openai/{vllm_model}" if has_vllm else "ollama/qwen3:32b"
-            t_comp = (
-                f"openai/{vllm_model}"
-                if has_vllm
-                else f"ollama/{self.DEFAULT_SCOUT_MODEL}"
-            )
+            t_comp = f"openai/{vllm_model}" if has_vllm else "ollama/qwen3:32b"
         else:
-            t_med, t_comp = "gemini/gemini-2.5-flash", "gemini/gemini-3.1-pro-preview"
+            t_med = "gemini/gemini-3-flash-preview"
+            t_comp = "gemini/gemini-3.1-pro-preview"
 
         services_dir = self.agent_root / "services"
         mapped = 0
@@ -611,7 +602,6 @@ class NodeOrchestrator:
                     t_med,
                     t_comp,
                     local_bind_ip=local_ip,
-                    specialty_urls=t_urls["specialty"],
                 )
                 seeded = True
             else:
