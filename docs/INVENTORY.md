@@ -9,7 +9,7 @@ Scope: agent | Listed Files: 362 (1.84M)
 - project.json | 260B 13L | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L
 
-## agent/bin (40 files, 228.7K)
+## agent/bin (40 files, 229.2K)
 - .gitignore | 13B 1L
 - audit_conduits.py | 42.3K 1133L | cli; fn:emitProgress,formatNegotiated,formatUsbTier,+15
 - browser.py | 5.6K 157L | cli; fn:is_browser_running,kill_browser_on_port,get_system_chrome,+1
@@ -35,7 +35,7 @@ Scope: agent | Listed Files: 362 (1.84M)
 - newpwd.py | 758B 24L | cli; fn:generate_password,main
 - node_setup.py | 2.0K 60L | cli; fn:main
 - openclaw_releases.py | 8.0K 241L | cli; fn:clean_bullet_text,is_relevant_change,extract_sections_from_markdown,+2
-- openclaw_test.py | 5.5K 150L | cli; fn:loadLocalEnv,resolveTestPrompt,buildParser,+1
+- openclaw_test.py | 6.0K 169L | cli; fn:loadLocalEnv,resolveTestPrompt,buildParser,+1
 - orchestrate.py | 1.8K 58L | cli; fn:buildParser,main
 - parse_prompts_gem.py | 4.4K 132L | cli; fn:buildParser,formatTimestamp,main
 - parse_prompts_oc.py | 8.0K 192L | cli; fn:wrap_markdown,main
@@ -57,11 +57,11 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/bin/legacy (1 files, 8.6K)
 - meta_sync.py | 8.6K 212L | cli; fn:get_manifest_files,do_push,do_pull,+1
 
-## agent/docs (11 files, 108.0K)
+## agent/docs (11 files, 108.1K)
 - AGENTS.md | 4.1K 62L
 - AUDIT_ARGON_P0.md | 5.6K 86L
 - CHANGELOG.md | 7.4K 165L
-- CLI.md | 17.5K 378L
+- CLI.md | 17.6K 380L
 - CORE.files | 1.2K bin
 - DECISIONS.md | 15.7K 273L
 - DESIGN.md | 8.6K 138L
@@ -366,13 +366,13 @@ Scope: agent | Listed Files: 362 (1.84M)
 - index.md.fixme | 4.9K bin
 - index.template.md | 344B 12L
 - Makefile | 8.6K 161L
-- patch_routing.py | 20.3K 596L | cli; fn:resolveAgentTools,buildParser,setdefaultPath,+7
+- patch_routing.py | 20.3K 597L | cli; fn:resolveAgentTools,buildParser,setdefaultPath,+7
 
 ## agent/services/gateways/openclaw/bin (1 files, 8B)
 - .gitignore | 8B 1L
 
-## agent/services/gateways/openclaw/modules/routing (4 files, 15.8K)
-- lexical_predictive.js | 8.4K 218L | fn:logLine,extractPromptText,loadRoutingMeta,+4
+## agent/services/gateways/openclaw/modules/routing (4 files, 17.7K)
+- lexical_predictive.js | 10.3K 275L | fn:logLine,clearJudgeCache,extractPromptText,+6
 - package.json | 23B 3L | json:dict(type)
 - pass_through.js | 553B 12L
 - semantic_predictive.js | 6.9K 185L | fn:cosineSimilarity,clearEmbeddingCache,getSkillEmbeddings,+1
@@ -457,7 +457,7 @@ Scope: agent | Listed Files: 362 (1.84M)
 
 ## agent/services/proxies/litellm (8 files, 47.7K)
 - .gitignore | 13B 1L
-- config.yaml | 5.6K 180L
+- config.yaml | 5.7K 183L
 - docker-compose.yml | 1.7K 39L
 - index.md | 1.7K 31L
 - Makefile | 3.0K 61L
@@ -530,20 +530,20 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/services/runners/msty (1 files, 888B)
 - index.md | 888B 19L
 
-## agent/services/runners/ollama (5 files, 26.4K)
+## agent/services/runners/ollama (5 files, 26.8K)
 - .gitignore | 11B 3L
 - index.md | 1.2K 22L
 - install.sh | 6.5K 184L
 - Makefile | 7.8K 165L
-- pull_models.py | 10.9K 314L | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+7
+- pull_models.py | 11.2K 331L | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+7
 
 ## agent/services/runners/textgenwebui (1 files, 980B)
 - index.md | 980B 19L
 
-## agent/services/runners/vllm (4 files, 31.9K)
+## agent/services/runners/vllm (4 files, 31.7K)
 - docker-compose.yml | 6.4K 163L
 - index.md | 1.1K 22L
-- Makefile | 4.9K 108L
+- Makefile | 4.6K 103L
 - pull_models.py | 19.5K 561L | cli; cls:UnixDockerConnection(1m:connect),_CrossHostAuthRedirect(1m); fn:formatBytes,formatEta,parseImageRef,+10
 
 ## agent/services/sandboxes (1 files, 672B)
@@ -696,17 +696,17 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/services/visualizers/signoz (1 files, 30B)
 - index.md | 30B 3L
 
-## agent/tests/javascript (1 files, 6.9K)
-- TestOpenclawRouting.test.mjs | 6.9K 207L
+## agent/tests/javascript (1 files, 8.3K)
+- TestOpenclawRouting.test.mjs | 8.3K 252L
 
 ## agent/tests/python (1 files, 6.0K)
 - TestMagentHarness.py | 6.0K 167L | cli; cls:_MockHarnessService(6m),TestMagentHarness(3m)
 
-## agent/tests/python/mxy/agent/core (5 files, 78.6K)
+## agent/tests/python/mxy/agent/core (5 files, 78.7K)
 - TestClusterSyncer.py | 14.6K 382L | cli; cls:TestClusterSyncer(12m)
 - TestEnvInstantiator.py | 11.1K 262L | cli; cls:TestEnvInstantiator(8m)
 - TestHostPaths.py | 10.8K 264L | cli; cls:TestHostPaths(15m)
-- TestNodeOrchestrator.py | 30.4K 718L | cli; cls:TestNodeOrchestrator(15m)
+- TestNodeOrchestrator.py | 30.5K 719L | cli; cls:TestNodeOrchestrator(15m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
 
 ## agent/tests/python/mxy/agent/hardware (3 files, 19.5K)

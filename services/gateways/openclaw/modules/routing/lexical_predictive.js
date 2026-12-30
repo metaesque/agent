@@ -19,6 +19,15 @@ const ROOT_ENTRY_AGENTS = new Set([
     'unknown',
 ]);
 
+const SIMPLE_DIRECT_CONTEXT = [
+    '[MetaClaw Simple Fast-Path] This request was classified as SIMPLE.',
+    'Answer the user directly and concisely in plain text in a single turn.',
+    'Do NOT invoke sessions_send, sessions_list, or delegate to sub-agents.',
+].join(' ');
+
+const JUDGE_CACHE_TTL_MS = 30000;
+const recentJudgeDecisions = new Map();
+
 const JUDGE_SYSTEM_PROMPT = [
     'You are an AI pipeline router. Analyze the complexity of the user prompt.',
     'Output ONLY valid JSON: {"complexity": "simple" | "medium" | "complex" | "frontier"}',
@@ -31,6 +40,11 @@ const JUDGE_SYSTEM_PROMPT = [
 /** Write a single diagnostic line to stdout. */
 export function logLine(msg) {
     process.stdout.write(`${msg}\n`);
+}
+
+/** Clear cached per-turn Judge classifications for deterministic tests. */
+export function clearJudgeCache() {
+    recentJudgeDecisions.clear();
 }
 
 /** Extract plain prompt text across string, block-array, or envelope inputs. */
@@ -119,6 +133,16 @@ export function parseJudgeComplexity(rawText, fallbackTier = 'medium') {
     return tokenMatch ? tokenMatch[1] : fallbackTier;
 }
 
+/** Store a short-lived Judge decision so sibling hooks do not double-query. */
+function cacheDecision(cacheKey, override) {
+    if (recentJudgeDecisions.size >= 64) {
+        const oldest = recentJudgeDecisions.keys().next().value;
+        if (oldest !== undefined) recentJudgeDecisions.delete(oldest);
+    }
+    recentJudgeDecisions.set(cacheKey, { ts: Date.now(), override });
+    return override;
+}
+
 /** Resolve OpenClaw providerOverride/modelOverride via lexical rules and Judge. */
 export async function resolveModelOverride(event, ctx, options = {}) {
     const env = options.env || process.env;
@@ -145,11 +169,20 @@ export async function resolveModelOverride(event, ctx, options = {}) {
         );
         return null;
     }
-    const promptLower = userPrompt.toLowerCase();
 
+    const cacheKey = `${agentId}\0${userPrompt}`;
+    const cached = recentJudgeDecisions.get(cacheKey);
+    if (cached && Date.now() - cached.ts < JUDGE_CACHE_TTL_MS) {
+        return cached.override;
+    }
+
+    const promptLower = userPrompt.toLowerCase();
     if (/\bheartbeat\b/.test(promptLower) || promptLower.includes('heartbeat.md')) {
         logFn('[ROUTING] Lexical fast-path matched heartbeat -> simple-model.');
-        return { providerOverride: 'openai', modelOverride: 'simple-model' };
+        return cacheDecision(cacheKey, {
+            providerOverride: 'openai',
+            modelOverride: 'simple-model',
+        });
     }
 
     const rawJudge = String(env.OPENCLAW_JUDGE_MODEL || 'judge-model').trim();
@@ -196,17 +229,41 @@ export async function resolveModelOverride(event, ctx, options = {}) {
         const complexity = parseJudgeComplexity(rawVerdict, 'medium');
         const chosenModel = TIER_MODELS[complexity] || 'medium-model';
         logFn(`[ROUTING] Judge classified '${agentId}' turn as ${complexity} -> ${chosenModel}.`);
-        return { providerOverride: 'openai', modelOverride: chosenModel };
+        return cacheDecision(cacheKey, {
+            providerOverride: 'openai',
+            modelOverride: chosenModel,
+        });
     } catch (err) {
         logFn(`[ROUTING] Judge error (${err.message}); falling back to ${fallbackModel}.`);
-        return { providerOverride: 'openai', modelOverride: fallbackModel };
+        return cacheDecision(cacheKey, {
+            providerOverride: 'openai',
+            modelOverride: fallbackModel,
+        });
     } finally {
         clearTimeout(timer);
     }
 }
 
-/** Register lexical + predictive before_model_resolve hook on OpenClaw API. */
+/** Inject direct-answer context when an escalation agent resolves to simple-model. */
+export async function resolveSimpleFastPathContext(event, ctx, options = {}) {
+    const decision = await resolveModelOverride(event, ctx, options);
+    if (decision?.modelOverride !== 'simple-model') {
+        return null;
+    }
+    return { prependSystemContext: SIMPLE_DIRECT_CONTEXT };
+}
+
+/** Register simple fast-path prompt guard and before_model_resolve hook. */
 export default function register(api, options = {}) {
+    api.on('before_prompt_build', async (event, ctx) => {
+        try {
+            return await resolveSimpleFastPathContext(event, ctx, options);
+        } catch (err) {
+            logLine(`[ROUTING] Unhandled before_prompt_build error: ${err.message}`);
+            return null;
+        }
+    });
+
     api.on('before_model_resolve', async (event, ctx) => {
         try {
             return await resolveModelOverride(event, ctx, options);

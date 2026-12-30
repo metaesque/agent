@@ -253,18 +253,29 @@ def pullOneModel(
 
 
 def prewarmModel(
-    host: str, port: str, model_name: str, keep_alive: str
+    host: str,
+    port: str,
+    model_name: str,
+    keep_alive: str,
+    num_ctx: int = 32768,
 ) -> None:
-    """Pre-load primary hot model_name into memory without touching cold models."""
+    """Pre-load primary hot model_name at target num_ctx to prevent reloads."""
     t0 = time.time()
     ka_val = normalizeKeepAlive(keep_alive)
+    ctx_val = max(2048, int(num_ctx))
     print(
-        f"  -> Pre-warming primary hot model {model_name} (keep_alive={ka_val})...",
+        f"  -> Pre-warming primary hot model {model_name} "
+        f"(keep_alive={ka_val}, num_ctx={ctx_val})...",
         flush=True,
     )
     url = f"http://{host}:{port}/api/generate"
     payload = json.dumps(
-        {"model": model_name, "prompt": "", "keep_alive": ka_val}
+        {
+            "model": model_name,
+            "prompt": "",
+            "keep_alive": ka_val,
+            "options": {"num_ctx": ctx_val},
+        }
     ).encode("utf-8")
     req = urllib.request.Request(
         url, data=payload, headers={"Content-Type": "application/json"}
@@ -295,6 +306,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         or cfg.get("OLLAMA_KEEP_ALIVE")
         or "-1"
     )
+    raw_ctx = str(
+        os.environ.get("OLLAMA_NUM_CTX")
+        or cfg.get("OLLAMA_NUM_CTX")
+        or "32768"
+    ).strip()
+    num_ctx = int(raw_ctx) if raw_ctx.isdigit() else 32768
     has_gateway = (agent_root / "services" / "gateway").is_symlink()
     models, hot_model = resolveModelPlan(cfg, has_gateway=has_gateway)
 
@@ -306,7 +323,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pullOneModel(host, port, model_name)
 
     if hot_model:
-        prewarmModel(host, port, hot_model, keep_alive)
+        prewarmModel(host, port, hot_model, keep_alive, num_ctx=num_ctx)
     return 0
 
 

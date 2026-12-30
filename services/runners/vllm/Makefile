@@ -21,12 +21,7 @@ pull-models:
 	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --models-only "$(FRAMEWORK_ROOT)"
 
 models::
-	@set -a; \
-	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
-	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
-	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
-	set +a; \
-	$(LOAD_VLLM_ENV); \
+	@$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	NNODES="$${VLLM_NNODES:-1}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \

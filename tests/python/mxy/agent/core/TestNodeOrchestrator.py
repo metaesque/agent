@@ -446,7 +446,7 @@ class TestNodeOrchestrator(unittest.TestCase):
         )
 
     def test_flow_openclawPatch(self) -> None:
-        """Verify OpenClaw tool pruning, trustedProxies, and hook access flags."""
+        """Verify OpenClaw tool pruning, trustedProxies, pricing, and hook access."""
         import importlib.util
         import yaml
 
@@ -505,6 +505,7 @@ class TestNodeOrchestrator(unittest.TestCase):
             mc_cfg = data["plugins"]["entries"]["metaclaw-routing"]
             self.assertTrue(mc_cfg["enabled"] is True)
             self.assertTrue(mc_cfg["hooks"]["allowConversationAccess"] is True)
+            self.assertFalse(data["models"]["pricing"]["enabled"])
             self.assertEqual(
                 data["gateway"]["trustedProxies"],
                 ["127.0.0.1", "172.16.0.0/12", "100.64.0.0/10"],

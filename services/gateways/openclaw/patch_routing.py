@@ -279,7 +279,7 @@ def _collectAllowedOrigins(port: str) -> List[str]:
 def applyBaselineGatewayConfig(
     data: MutableMapping[str, Any], settings: Mapping[str, str]
 ) -> None:
-    """Configure gateway auth, proxies, hooks, loop detection, and LiteLLM."""
+    """Configure gateway auth, proxies, hooks, offline pricing, and LiteLLM."""
     port = str(settings.get("OPENCLAW_PORT") or "18789")
     proxy_key = str(
         settings.get("ACTIVE_PROXY_KEY") or "metaclaw_secure_bypass_token"
@@ -353,6 +353,7 @@ def applyBaselineGatewayConfig(
     setdefaultPath(data, ["tools", "web", "search"])["provider"] = "searxng"
     setdefaultPath(data, ["tools", "web", "fetch"])["enabled"] = True
 
+    setdefaultPath(data, ["models", "pricing"])["enabled"] = False
     for prov_key in ("openai", "litellm"):
         prov = setdefaultPath(data, ["models", "providers", prov_key])
         prov["baseUrl"] = "http://active-proxy:4000/v1"

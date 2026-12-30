@@ -14,10 +14,11 @@ model_list:
       model: "os.environ/SIMPLE_MODEL_ID"
       api_base: "os.environ/SIMPLE_MODEL_API_BASE"
       api_key: "os.environ/SIMPLE_MODEL_API_KEY"
-      # 32k context accommodates OpenClaw persona bootstrap files + tool schemas
-      # comfortably inside Radeon 780M unified Vulkan memory (~14 GiB free).
+      # Shared 32k context + disabled thinking matches judge-model and prewarm
+      # so Radeon 780M keeps one hot runner pinned without VRAM reload thrash.
       num_ctx: 32768
       max_tokens: 4096
+      reasoning_effort: "none"
       request_timeout: 600
     model_info:
       max_input_tokens: 32768
@@ -144,8 +145,9 @@ model_list:
     litellm_params:
       model: ollama_chat/gemma4:e4b
       api_base: "http://host.docker.internal:11434"
-      num_ctx: 16384
-      max_tokens: 1024
+      num_ctx: 32768
+      max_tokens: 256
+      reasoning_effort: "none"
       request_timeout: 600
     model_info:
       supports_function_calling: true
@@ -155,6 +157,7 @@ model_list:
       model: ollama_chat/gemma4:e4b
       api_base: "http://host.docker.internal:11434"
       num_ctx: 32768
+      reasoning_effort: "none"
       request_timeout: 600
     model_info:
       supports_function_calling: true

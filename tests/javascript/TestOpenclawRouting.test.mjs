@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import registerPassThrough from '../../services/gateways/openclaw/modules/routing/pass_through.js';
 import registerLexical, {
+    clearJudgeCache,
     extractPromptText,
     parseJudgeComplexity,
     resolveAgentId,
@@ -34,6 +35,7 @@ test('pass_through registers zero runtime hook interceptors', () => {
 });
 
 test('lexical_predictive logs empty prompt envelopes without calling judge', async () => {
+    clearJudgeCache();
     assert.equal(extractPromptText({ agentId: 'main' }), '');
     assert.equal(
         extractPromptText({
@@ -71,7 +73,49 @@ test('lexical_predictive logs empty prompt envelopes without calling judge', asy
     assert.ok(logs[1].includes("Empty prompt for 'openclaw' (keys=agentId)"));
 });
 
+test('lexical_predictive injects simple fast-path context and deduplicates judge', async () => {
+    clearJudgeCache();
+    let judgeCalls = 0;
+    const mockFetch = async () => {
+        judgeCalls += 1;
+        return {
+            ok: true,
+            async json() {
+                return { choices: [{ message: { content: '{"complexity":"simple"}' } }] };
+            },
+        };
+    };
+    const api = createMockApi();
+    registerLexical(api, {
+        routingMeta: { orchestrator_lead: { is_lead: true } },
+        logFn: () => {},
+        fetchFn: mockFetch,
+        env: {
+            ACTIVE_PROXY_KEY: 'sk-unit',
+            OPENAI_BASE_URL: 'http://127.0.0.1:4000/v1',
+            OPENCLAW_JUDGE_MODEL: 'judge-model',
+        },
+    });
+    const promptHook = api.handlers.get('before_prompt_build');
+    const modelHook = api.handlers.get('before_model_resolve');
+    const ctxOut = await promptHook(
+        { prompt: 'What is the capital of Alberta?' },
+        { agentId: 'orchestrator_lead' },
+    );
+    const modelOut = await modelHook(
+        { prompt: 'What is the capital of Alberta?' },
+        { agentId: 'orchestrator_lead' },
+    );
+    assert.ok(ctxOut?.prependSystemContext.includes('Do NOT invoke sessions_send'));
+    assert.deepEqual(modelOut, {
+        providerOverride: 'openai',
+        modelOverride: 'simple-model',
+    });
+    assert.equal(judgeCalls, 1);
+});
+
 test('lexical_predictive resolves ctx.agentId, fences, and leaf bypass', async () => {
+    clearJudgeCache();
     assert.equal(resolveAgentId({ prompt: 'hi' }, { agentId: 'generalist' }), 'generalist');
     assert.equal(
         extractPromptText([{ type: 'text', text: 'First' }, { type: 'text', text: 'Second' }]),
@@ -137,6 +181,7 @@ test('lexical_predictive resolves ctx.agentId, fences, and leaf bypass', async (
 
 test('semantic_predictive caches skill embeddings and injects specialist hint', async () => {
     clearEmbeddingCache();
+    clearJudgeCache();
     assert.ok(Math.abs(cosineSimilarity([1, 0], [1, 0]) - 1.0) < 1e-9);
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mxy-routing-'));

@@ -96,6 +96,12 @@ def buildParser() -> argparse.ArgumentParser:
         help="Complexity tier prompt to simulate.",
     )
     parser.add_argument(
+        "-p",
+        "--prompt",
+        default=None,
+        help="Optional explicit user prompt overriding YAML tier test prompts.",
+    )
+    parser.add_argument(
         "-a",
         "--agent",
         default="openclaw",
@@ -105,6 +111,12 @@ def buildParser() -> argparse.ArgumentParser:
         "--host",
         default="127.0.0.1",
         help="Override gateway host IP (defaults to 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=180,
+        help="HTTP completion timeout in seconds (defaults to 180).",
     )
     return parser
 
@@ -121,7 +133,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("FATAL: Gateway Token or Proxy Key not found in SecretStore or env.")
         return 1
 
-    prompt_text = resolveTestPrompt(agent_root, args.agent, args.type)
+    prompt_text = (
+        str(args.prompt).strip()
+        if args.prompt
+        else resolveTestPrompt(agent_root, args.agent, args.type)
+    )
+    label = "CUSTOM" if args.prompt else args.type.upper()
     url = f"http://{args.host}:{port}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     payload = {
@@ -129,9 +146,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "messages": [{"role": "user", "content": prompt_text}],
         "temperature": 0.1,
     }
-    print(f"--- Sending {args.type.upper()} request to {url} (agent={args.agent}) ---")
+    print(f"--- Sending {label} request to {url} (agent={args.agent}) ---")
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=900)
+        resp = requests.post(
+            url, headers=headers, json=payload, timeout=max(5, int(args.timeout))
+        )
         if resp.status_code != 200:
             print(f"FAILURE: HTTP {resp.status_code}\n{resp.text}")
             return 1

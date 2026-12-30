@@ -283,8 +283,10 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Invoke:** python3 agent/bin/openclaw_test.py
 - **Options:**
   - -t, --type - Complexity tier prompt to simulate.
+  - -p, --prompt - Optional explicit user prompt overriding YAML tier test prompts.
   - -a, --agent - Target agent ID (defaults to global openclaw entry).
   - --host - Override gateway host IP (defaults to 127.0.0.1).
+  - --timeout - HTTP completion timeout in seconds (defaults to 180).
 
 ### agent/bin/orchestrate.py
 
