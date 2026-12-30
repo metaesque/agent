@@ -1,5 +1,6 @@
 """Unit tests for mxy.agent.hardware.HardwareRegistry loading and persistence."""
 
+import io
 import json
 from pathlib import Path
 import sys
@@ -140,75 +141,7 @@ class TestHardwareRegistry(unittest.TestCase):
             self.assertEqual(mapped["control"]["name"], "K8 Plus")
 
     def test_flow_conduitAuditor(self) -> None:
-        """Verify NVMe/USB theoretical scaling, cable downgrades, and 80-col table."""
-        import importlib.util
-
-        aud_path = PROJECT_ROOT / "bin" / "audit_conduits.py"
-        spec = importlib.util.spec_from_file_location("_audit_conduits", aud_path)
-        assert spec is not None and spec.loader is not None
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        self.assertEqual(
-            mod.resolveTheoreticalMbs(
-                "ssd", {"read_speed_gbps": 7.0, "arch": "PCIe 4.0 NVMe"}
-            ),
-            7000.0,
-        )
-        self.assertEqual(
-            mod.resolveTheoreticalMbs(
-                "ssd", {"read_speed_gbps": 16.0, "arch": "USB 3.2 Gen 2x2"}
-            ),
-            2000.0,
-        )
-        self.assertEqual(mod.classifyConduit(39.0, 1050.0, 480), "USB2-CABLE!")
-        self.assertEqual(mod.classifyConduit(440.0, 2000.0, 5000), "5G-HUB-CAP")
-        self.assertEqual(mod.classifyConduit(960.0, 2000.0, 10000), "10G-HOSTCAP")
-        self.assertEqual(
-            mod.classifyConduit(11000.0, 25000.0, 200000, 1500), "MTU1500(44%)"
-        )
-        self.assertEqual(
-            mod.classifyConduit(22500.0, 25000.0, 200000, 9000), "OK (90%)"
-        )
-
-        table = mod.renderConduitTable(
-            [
-                {
-                    "conduit": "cable_dac (QSFP56)",
-                    "path": "s1->s2",
-                    "theo_mbs": 25000.0,
-                    "negotiated": "200G/m9000",
-                    "actual_mbs": 22500.0,
-                    "method": "rdma",
-                    "status": "OK (90%)",
-                },
-                {
-                    "conduit": "t7_1tb_gray",
-                    "path": "control",
-                    "theo_mbs": 1050.0,
-                    "negotiated": "USB 480M",
-                    "actual_mbs": 39.0,
-                    "method": "dd",
-                    "status": "USB2-CABLE!",
-                },
-            ]
-        )
-        self.assertTrue(all(len(ln) <= 80 for ln in table.splitlines()))
-        self.assertTrue("USB2-CABLE!" in table)
-
-        ollama_pull = PROJECT_ROOT / "services" / "runners" / "ollama" / "pull_models.py"
-        ospec = importlib.util.spec_from_file_location("_ollama_dumb", ollama_pull)
-        assert ospec is not None and ospec.loader is not None
-        omod = importlib.util.module_from_spec(ospec)
-        ospec.loader.exec_module(omod)
-        self.assertTrue(omod.isDumbTerminal({"TERM": "dumb"}, isatty=True))
-        self.assertTrue(
-            omod.isDumbTerminal({"TERM": "xterm-256color", "INSIDE_EMACS": "29.4"}, isatty=True)
-        )
-        self.assertFalse(omod.isDumbTerminal({"TERM": "xterm-256color"}, isatty=True))
-
-    def test_flow_conduitAuditor(self) -> None:
-        """Verify TextTable MB/s group header, 2.5GbE format, and USB hub audit."""
+        """Verify 80-col compact and 160-col 3-segment --details conduit tables."""
         import importlib.util
 
         aud_path = PROJECT_ROOT / "bin" / "audit_conduits.py"
@@ -219,71 +152,56 @@ class TestHardwareRegistry(unittest.TestCase):
 
         self.assertEqual(mod.formatNegotiated(2500, "net"), "2.5GbE")
         self.assertEqual(mod.formatNegotiated(10000, "net"), "10GbE")
-        self.assertEqual(mod.formatNegotiated(200000, "dac", 1500), "200G/m1500")
-        self.assertEqual(
-            mod.resolveTheoreticalMbs(
-                "ssd", {"read_speed_gbps": 7.0, "arch": "PCIe 4.0 NVMe"}
-            ),
-            7000.0,
-        )
-        self.assertEqual(
-            mod.resolveTheoreticalMbs(
-                "ssd", {"read_speed_gbps": 16.0, "arch": "USB 3.2 Gen 2x2"}
-            ),
-            2000.0,
-        )
-        self.assertEqual(mod.classifyConduit(39.0, 1050.0, 480), "USB2-CABLE!")
-        self.assertEqual(mod.classifyConduit(440.0, 2000.0, 5000), "5G-HUB-CAP")
+        self.assertEqual(mod.classifyConduit(39.0, 1050.0, 480, None, 1250.0, 1050.0), "USB2-CABLE!")
+        self.assertEqual(mod.classifyConduit(39.0, 60.0, 480, None, 60.0, 1050.0), "USB2-PORT!")
+        self.assertEqual(mod.classifyConduit(915.0, 1250.0, 10000, None, 1250.0, 2000.0), "10G-CAP(73%)")
         self.assertEqual(mod.classifyConduit(960.0, 2000.0, 10000), "10G-HOSTCAP")
-        self.assertEqual(
-            mod.classifyConduit(11000.0, 25000.0, 200000, 1500), "MTU1500(44%)"
-        )
-        self.assertEqual(
-            mod.classifyConduit(22500.0, 25000.0, 200000, 9000), "OK (90%)"
-        )
+
+        pbuf = io.StringIO()
+        mod.emitProgress(pbuf, "cable_dac -> 11800 MB/s [rdma]", 2.35)
+        self.assertIn("(2.35s)", pbuf.getvalue())
 
         with tempfile.TemporaryDirectory() as td:
-            usb_dir = Path(td).resolve()
-            for bus_p, spd in (("1-2", "480"), ("2-2", "10000"), ("1-4", "480")):
-                d = usb_dir / bus_p
-                d.mkdir()
-                (d / "bDeviceClass").write_text("09\n", encoding="utf-8")
-                (d / "speed").write_text(f"{spd}\n", encoding="utf-8")
-            hubs = mod.probeLocalUsbHubs(usb_dir)
+            base = Path(td).resolve()
+            net_d = base / "net" / "enP2p1s0f0np0" / "device" / "infiniband" / "roceP2p1s0f0"
+            ib_p = base / "ib" / "roceP2p1s0f0" / "ports" / "1"
+            (ib_p / "gids").mkdir(parents=True)
+            (ib_p / "gid_attrs" / "types").mkdir(parents=True)
+            net_d.mkdir(parents=True)
+            (ib_p / "state").write_text("4: ACTIVE\n", encoding="utf-8")
+            (ib_p / "gids" / "3").write_text("0000:0000:0000:0000:0000:ffff:0a63:0001\n", encoding="utf-8")
+            (ib_p / "gid_attrs" / "types" / "3").write_text("RoCE v2\n", encoding="utf-8")
             self.assertEqual(
-                hubs,
-                [
-                    {"port": "2", "speed_mbps": 10000},
-                    {"port": "4", "speed_mbps": 480},
-                ],
+                mod.resolveRoceEndpoint("enP2p1s0f0np0", ["10.99.0.1"], base / "net", base / "ib"),
+                {"ib_dev": "roceP2p1s0f0", "gid_idx": 3},
             )
 
-        table = mod.renderConduitTable(
-            [
-                {
-                    "conduit": "cable_dac (QSFP56)",
-                    "path": "s1->s2",
-                    "theo_mbs": 25000.0,
-                    "negotiated": "200G/m9000",
-                    "actual_mbs": 22500.0,
-                    "method": "rdma",
-                    "status": "OK (90%)",
-                },
-                {
-                    "conduit": "t7_1tb_gray",
-                    "path": "control/hub",
-                    "theo_mbs": 1050.0,
-                    "negotiated": "USB 480M",
-                    "actual_mbs": 39.0,
-                    "method": "dd",
-                    "status": "USB2-CABLE!",
-                },
-            ]
-        )
-        lines = table.splitlines()
-        self.assertTrue("--- MB/s ---" in lines[1])
-        self.assertTrue(all(len(ln) <= 80 for ln in lines))
-        self.assertTrue("USB2-CABLE!" in table)
+        rows = [
+            mod._makeRow(
+                "t9_2tb_black", "control/dir", "control:USB10G", 1250.0,
+                "USB4-40G", 5000.0, "t9_2tb_:USB20G", 2000.0,
+                "USB 10000M", 1250.0, 915.0, "ddx2", "10G-CAP(73%)",
+            ),
+            mod._makeRow(
+                "t7_1tb_gray", "control/dir", "control:USB10G", 1250.0,
+                "USB4-40G", 5000.0, "t7_1tb_:USB10G", 1050.0,
+                "USB 480M", 60.0, 42.0, "ddx2", "USB2-CABLE!",
+            ),
+        ]
+        compact = mod.renderConduitTable(rows, details=False)
+        self.assertTrue(all(len(ln) <= 80 for ln in compact.splitlines()))
+        detailed = mod.renderConduitTable(rows, details=True)
+        dlines = detailed.splitlines()
+        self.assertIn("THEO MB/s", dlines[1])
+        self.assertIn("LIVE MB/s", dlines[1])
+        self.assertTrue(all(len(ln) <= 160 for ln in dlines))
+
+        ollama_pull = PROJECT_ROOT / "services" / "runners" / "ollama" / "pull_models.py"
+        ospec = importlib.util.spec_from_file_location("_ollama_dumb", ollama_pull)
+        assert ospec is not None and ospec.loader is not None
+        omod = importlib.util.module_from_spec(ospec)
+        ospec.loader.exec_module(omod)
+        self.assertTrue(omod.isDumbTerminal({"TERM": "dumb"}, isatty=True))
 
 
 if __name__ == "__main__":

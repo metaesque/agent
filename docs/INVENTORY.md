@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 375 (4.63M)
+Scope: agent | Listed Files: 375 (4.64M)
 
 ## agent (5 files, 43.8K)
 - .gitignore | 734B 57L 12-29
@@ -8,9 +8,9 @@ Scope: agent | Listed Files: 375 (4.63M)
 - project.json | 260B 13L 12-29 | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L 12-28
 
-## agent/bin (40 files, 212.0K)
+## agent/bin (40 files, 228.3K)
 - .gitignore | 13B 1L 06-25
-- audit_conduits.py | 26.0K 688L 12-29 | cli; fn:formatNegotiated,resolveTheoreticalMbs,classifyConduit,+12
+- audit_conduits.py | 42.3K 1133L 12-29 | cli; fn:emitProgress,formatNegotiated,formatUsbTier,+15
 - browser.py | 5.6K 157L 06-25 | cli; fn:is_browser_running,kill_browser_on_port,get_system_chrome,+1
 - check_config.sh | 1.0K 22L 06-25
 - cluster_exec.py | 3.6K 106L 12-29 | cli; fn:isDumbTerminal,buildParser,main
@@ -56,11 +56,11 @@ Scope: agent | Listed Files: 375 (4.63M)
 ## agent/bin/legacy (1 files, 8.6K)
 - meta_sync.py | 8.6K 212L 06-25 | cli; fn:get_manifest_files,do_push,do_pull,+1
 
-## agent/docs (11 files, 105.6K)
+## agent/docs (11 files, 105.8K)
 - AGENTS.md | 3.7K 57L 12-29
 - AUDIT_ARGON_P0.md | 5.6K 86L 12-29
 - CHANGELOG.md | 7.4K 165L 12-29
-- CLI.md | 17.2K 373L 12-29
+- CLI.md | 17.3K 375L 12-29
 - CORE.files | 1.2K bin 12-29
 - DECISIONS.md | 14.3K 254L 12-29
 - DESIGN.md | 8.4K 135L 12-29
@@ -708,10 +708,10 @@ Scope: agent | Listed Files: 375 (4.63M)
 - TestNodeOrchestrator.py | 31.3K 750L 12-29 | cli; cls:TestNodeOrchestrator(15m)
 - TestSecretStore.py | 11.7K 273L 12-29 | cli; cls:TestSecretStore(11m)
 
-## agent/tests/python/mxy/agent/hardware (3 files, 22.0K)
+## agent/tests/python/mxy/agent/hardware (3 files, 19.5K)
 - TestComputeNode.py | 6.7K 183L 12-28 | cli; cls:TestComputeNode(6m)
 - TestDevice.py | 2.7K 82L 12-28 | cli; cls:TestDevice(5m)
-- TestHardwareRegistry.py | 12.5K 290L 12-29 | cli; cls:TestHardwareRegistry(9m)
+- TestHardwareRegistry.py | 10.0K 208L 12-29 | cli; cls:TestHardwareRegistry(8m)
 
 ## agent/tests/python/mxy/agent/services (2 files, 14.0K)
 - TestHarnessService.py | 6.5K 171L 12-29 | cli; cls:_FakeRunner(3m),TestHarnessService(4m)

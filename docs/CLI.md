@@ -73,11 +73,13 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ### agent/bin/audit_conduits.py
 
-- **Summary:** Zero-CWD cable, switch, router, WAN, USB hub, and SSD speed auditor.
+- **Summary:** Zero-CWD 3-segment cable, switch, router, WAN, USB hub, and SSD auditor.
 - **Invoke:** python3 agent/bin/audit_conduits.py
 - **Options:**
   - --sample-mb
   - --wan-mbps
+  - --details - Show 160-col 3-segment (END-A/CABLE/END-B) ratings and multi-queue benchmarks.
+  - --no-progress
   - --skip-disk
   - --skip-net
   - --skip-wan
