@@ -6,10 +6,17 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
-.PHONY: models wait-api
+.PHONY: models wait-api pull-image pull-models
 
 pre-up:
 	@mkdir -p "$(EXTERNAL_DRIVE_PATH)/huggingface" "$(SERVICE_STATE_DIR)"
+	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" "$(FRAMEWORK_ROOT)"
+
+pull-image:
+	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --image-only "$(FRAMEWORK_ROOT)"
+
+pull-models:
+	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --models-only "$(FRAMEWORK_ROOT)"
 
 models:
 	@set -a; \

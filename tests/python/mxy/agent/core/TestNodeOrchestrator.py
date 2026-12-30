@@ -694,6 +694,46 @@ class TestNodeOrchestrator(unittest.TestCase):
             by_name = {m["model_name"]: m for m in expanded["model_list"]}
             self.assertIn("scout-model", by_name)
 
+    def test_flow_vllmPullTelemetry(self) -> None:
+        """Verify Docker layer receipt formatting and 200GbE peer snapshot sync."""
+        import importlib.util
+
+        pull_path = PROJECT_ROOT / "services" / "runners" / "vllm" / "pull_models.py"
+        spec = importlib.util.spec_from_file_location("_vllm_pull", pull_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(mod.formatBytes(3.5 * 1024**3), "3.50 GB")
+        self.assertEqual(mod.parseImageRef("eugr/spark-vllm:latest"), ("eugr/spark-vllm", "latest"))
+        layers: dict = {}
+        mod.parseDockerEvent(
+            {
+                "id": "7a68e90c541b",
+                "status": "Downloading",
+                "progressDetail": {"current": 10 * 1024**2, "total": 50 * 1024**2},
+            },
+            layers,
+            100.0,
+        )
+        receipt = mod.parseDockerEvent(
+            {"id": "7a68e90c541b", "status": "Download complete"}, layers, 102.0
+        )
+        self.assertTrue(receipt is not None and "50.0 MB" in receipt and "25.0 MB/s" in receipt)
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            peer = base / "peer" / "deepseek-ai" / "DeepSeek-V4-Flash-0731"
+            peer.mkdir(parents=True)
+            (peer / "config.json").write_text('{"arch":"dsv4"}\n', encoding="utf-8")
+            (peer / ".complete_sha").write_text("abc123\n", encoding="utf-8")
+            dest = mod.pullHfModel(
+                "deepseek-ai/DeepSeek-V4-Flash-0731",
+                base / "local_hf",
+                peer_roots=[base / "peer"],
+            )
+            self.assertTrue((dest / "config.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
