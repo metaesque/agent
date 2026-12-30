@@ -20,8 +20,13 @@ pull-image:
 pull-models:
 	@$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/pull_models.py" --models-only "$(FRAMEWORK_ROOT)"
 
-models:
-	@$(LOAD_VLLM_ENV); \
+models::
+	@set -a; \
+	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
+	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
+	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
+	set +a; \
+	$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \
 	NNODES="$${VLLM_NNODES:-1}"; \
 	PORT_VAL="$${VLLM_PORT:-8000}"; \
@@ -31,11 +36,11 @@ models:
 	if [ "$$RANK" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then \
 		echo "Mode   : Headless Tensor-Parallel Worker -> $${VLLM_MASTER_ADDR:-127.0.0.1}:$${VLLM_MASTER_PORT:-29500}"; \
 		echo "Primary: $${VLLM_MODEL_ID:-unset} (TP=$${VLLM_TP_SIZE:-2})"; \
-		docker ps -f name=^/$(SERVICE_NAME)$$; \
+		TERM=dumb NO_COLOR=1 docker ps -f name=^/$(SERVICE_NAME)$$; \
 	else \
 		echo "Bind   : http://$$PROBE_IP:$$PORT_VAL/v1 (TP=$${VLLM_TP_SIZE:-1}, DAC=$${VLLM_HOST_IP:-local})"; \
 		curl -fsS -H "Authorization: Bearer $$API_KEY" "http://$$PROBE_IP:$$PORT_VAL/v1/models" 2>/dev/null | \
-			$(SYS_PYTHON) -c 'import json,sys; d=json.load(sys.stdin); print("Active :", ", ".join(m.get("id","?") for m in d.get("data",[])) or "none")' || \
+			TERM=dumb NO_COLOR=1 $(SYS_PYTHON) -c 'import json,sys; d=json.load(sys.stdin); print("Active :", ", ".join(m.get("id","?") for m in d.get("data",[])) or "none")' || \
 			echo "Active : warming up / loading weights for $${VLLM_MODEL_ID:-unset}"; \
 		if [ -n "$${VLLM_SPECIALTY_MODELS:-}" ]; then \
 			echo "Cold   : $$VLLM_SPECIALTY_MODELS"; \

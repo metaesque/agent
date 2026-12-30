@@ -24,7 +24,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent apply** - Reconcile running services and storage mesh on the local node
 - **make -C agent status** - Verify cross-cluster Git SHA parity across all nodes
 - **make -C agent status-local** - Inspect managed Docker and bare-metal services on local host
-- **make -C agent models** - List installed and VRAM-resident Ollama models on local host
+- **make -C agent models** - List installed and active LLM runner models on local host
 - **make -C agent sudo-nopasswd** - Configure passwordless sudo for current operator on local host
 - **make -C agent gui** - Launch OpenClaw Gateway dashboard in host OS browser
 - **make -C agent tui** - Launch OpenClaw Gateway terminal UI
@@ -41,7 +41,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent factory-reset-soft** - Tear down all services and state .env files while preserving SecretStore
 - **make -C agent factory-reset-hard** - Destroy containers, volumes, profile.json, state, and local .venv
 - **make -C agent cluster-apply** - Reconcile service state across all cluster nodes
-- **make -C agent cluster-models** - Query installed Ollama models across all cluster nodes
+- **make -C agent cluster-models** - Query installed and active LLM runner models across all cluster nodes
 - **make -C agent cluster-sudo-nopasswd** - Enable passwordless sudo across all cluster nodes
 - **make -C agent cluster-halt** - Halt workloads across cluster while preserving observability
 - **make -C agent cluster-down** - Execute soft factory reset across all cluster nodes
@@ -225,6 +225,8 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --routing-strategy - Update OpenClaw gateway prompt routing strategy in profile.json.
   - --granularity - Optional semantic routing granularity when using semantic_predictive.
   - --profile - Optional explicit override path for cluster profile.json.
+  - --spec-file - JSON task spec path.
+  - --prompt-file - UTF-8 prompt path or '-'.
   - --provider - Target provider id.
   - --transport - Transport (acp, print, openai_http).
   - --prompt - Task prompt text.
@@ -234,6 +236,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --cwd - Optional working directory.
   - --add-dir - Extra allowed directory.
   - --sandbox - Enable CLI sandbox flag.
+  - -q, --quiet - Suppress stderr progress.
   - --timeout - Timeout in seconds.
   - --verify - Run PostRunVerifier after success.
   - --changed-file - Workspace-relative file to verify.

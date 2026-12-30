@@ -166,6 +166,77 @@ class TestHarnessService(unittest.TestCase):
             self.assertEqual(res["output"], "task-ok")
             self.assertEqual(fake.last_request["prompt"], "Hi")
 
+    def test_resolveTaskRequest_files(self) -> None:
+        """Load JSON spec_file and relative prompt_file without long CLI lines."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, _state, sec_dir = self._scaffold(Path(td).resolve())
+            work_dir = agent_root.parent / "config" / "work"
+            work_dir.mkdir(parents=True)
+            (work_dir / "task_prompt.txt").write_text(
+                "Implement GcalSyncer diffing.\n", encoding="utf-8"
+            )
+            (work_dir / "task_spec.json").write_text(
+                json.dumps(
+                    {
+                        "provider": "agy",
+                        "transport": "print",
+                        "mode": "auto",
+                        "timeout_sec": 600.0,
+                        "prompt_file": "task_prompt.txt",
+                        "add_dirs": ["tasks"],
+                        "verify": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            req = svc.resolveTaskRequest({"spec_file": "config/work/task_spec.json"})
+            self.assertEqual(req["provider"], "agy")
+            self.assertEqual(req["transport"], "print")
+            self.assertEqual(req["timeout_sec"], 600.0)
+            self.assertTrue(req["verify"])
+            self.assertEqual(req["prompt"].strip(), "Implement GcalSyncer diffing.")
+
+    def test_resolveTaskRequest_override(self) -> None:
+        """Allow CLI flags and stdin prompt_file to override spec_file defaults."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, _state, sec_dir = self._scaffold(Path(td).resolve())
+            spec_p = agent_root.parent / "spec.json"
+            spec_p.write_text(
+                json.dumps({"provider": "agy", "model": "gemini-4-neon-medium"}),
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            req = svc.resolveTaskRequest(
+                {
+                    "spec_file": str(spec_p),
+                    "provider": "gemini",
+                    "prompt_file": "-",
+                    "add_dirs": ["hcip/data/tasks"],
+                },
+                stdin_text="Prompt from stdin",
+            )
+            self.assertEqual(req["provider"], "gemini")
+            self.assertEqual(req["model"], "gemini-4-neon-medium")
+            self.assertEqual(req["prompt"], "Prompt from stdin")
+            self.assertEqual(req["add_dirs"], ["hcip/data/tasks"])
+
+    def test_resolveTaskRequest_stream(self) -> None:
+        """Honor explicit stream boolean override on resolved task requests."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, _state, sec_dir = self._scaffold(Path(td).resolve())
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            req_on = svc.resolveTaskRequest({"prompt": "Ping", "stream": True})
+            self.assertTrue(req_on["stream"])
+            req_off = svc.resolveTaskRequest({"prompt": "Ping", "stream": False})
+            self.assertFalse(req_off["stream"])
+
 
 if __name__ == "__main__":
     unittest.main()

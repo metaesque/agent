@@ -73,17 +73,31 @@ status::
 		echo "Ollama is STOPPED."; \
 	fi
 
-models:
-	@if [ -x "$(OLLAMA_BIN)" ]; then \
-		PORT_VAL="$${OLLAMA_PORT:-11434}"; \
+models::
+	@set -a; \
+	[ -f "$(AGENT_STATE_DIR)/.env" ] && . "$(AGENT_STATE_DIR)/.env"; \
+	[ -f "$(AGENT_STATE_DIR)/.env.cluster" ] && . "$(AGENT_STATE_DIR)/.env.cluster"; \
+	[ -f "$(SERVICE_ENV_FILE)" ] && . "$(SERVICE_ENV_FILE)"; \
+	set +a; \
+	OLLAMA_CLI="$(OLLAMA_BIN)"; \
+	if [ ! -x "$$OLLAMA_CLI" ] && command -v ollama >/dev/null 2>&1; then \
+		OLLAMA_CLI="$$(command -v ollama)"; \
+	fi; \
+	if [ -x "$$OLLAMA_CLI" ]; then \
 		RAW_HOST="$${OLLAMA_HOST:-$${MESH_BIND_IP:-127.0.0.1}}"; \
-		PROBE_IP="$${RAW_HOST%%:*}"; \
+		RAW_CLEAN="$${RAW_HOST#http://}"; \
+		RAW_CLEAN="$${RAW_CLEAN#https://}"; \
+		RAW_CLEAN="$${RAW_CLEAN%%/*}"; \
+		PROBE_IP="$${RAW_CLEAN%%:*}"; \
+		HOST_PORT=""; \
+		case "$$RAW_CLEAN" in *:*) HOST_PORT="$${RAW_CLEAN##*:}" ;; esac; \
+		PORT_VAL="$${OLLAMA_PORT:-$${HOST_PORT:-11434}}"; \
 		if [ -z "$$PROBE_IP" ] || [ "$$PROBE_IP" = "0.0.0.0" ]; then PROBE_IP="127.0.0.1"; fi; \
-		echo "=== Installed Ollama Models on $$(hostname) ==="; \
-		OLLAMA_HOST="$$PROBE_IP:$$PORT_VAL" "$(OLLAMA_BIN)" list 2>/dev/null || echo "Ollama daemon is not responding on $$PROBE_IP:$$PORT_VAL."; \
+		echo "=== Installed Ollama Models on $$(hostname) ($$PROBE_IP:$$PORT_VAL) ==="; \
+		TERM=dumb NO_COLOR=1 OLLAMA_HOST="$$PROBE_IP:$$PORT_VAL" "$$OLLAMA_CLI" list 2>/dev/null || echo "Ollama daemon is not responding on $$PROBE_IP:$$PORT_VAL."; \
 		echo ""; \
 		echo "=== Active Models in VRAM (ollama ps) on $$(hostname) ==="; \
-		OLLAMA_HOST="$$PROBE_IP:$$PORT_VAL" "$(OLLAMA_BIN)" ps 2>/dev/null || true; \
+		TERM=dumb NO_COLOR=1 OLLAMA_HOST="$$PROBE_IP:$$PORT_VAL" "$$OLLAMA_CLI" ps 2>/dev/null || true; \
 	else \
 		echo "Ollama binary not installed on $$(hostname)."; \
 	fi

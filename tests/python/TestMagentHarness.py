@@ -62,6 +62,17 @@ class _MockHarnessService:
             "farm": {"endpoint": "http://100.64.0.1:4000/v1", "has_api_key": True},
         }
 
+    def resolveTaskRequest(
+        self,
+        cli_args: Mapping[str, Any],
+        stdin_text: Any = None,
+    ) -> Dict[str, Any]:
+        """Delegate CLI task normalization to real HarnessService offline."""
+        real_svc = _REAL_HARNESS_SERVICE(
+            agent_root=self.agent_root, environ={}
+        )
+        return real_svc.resolveTaskRequest(cli_args, stdin_text=stdin_text)
+
     def runTask(self, request: Mapping[str, Any]) -> Dict[str, Any]:
         _MockHarnessService.last_req = dict(request)
         return {
@@ -136,6 +147,7 @@ class TestMagentHarness(unittest.TestCase):
                         "openai_http",
                         "--prompt",
                         "Ping",
+                        "--quiet",
                         "--verify",
                         "--changed-file",
                         "core/a.py",
@@ -146,6 +158,7 @@ class TestMagentHarness(unittest.TestCase):
             pay = json.loads(buf.getvalue())
             self.assertEqual(pay["output"], "cli-ok")
             self.assertEqual(_MockHarnessService.last_req["provider"], "local_farm")
+            self.assertFalse(_MockHarnessService.last_req["stream"])
             self.assertTrue(_MockHarnessService.last_req["verify"])
             self.assertEqual(_MockHarnessService.last_req["changed_files"], ["core/a.py"])
 

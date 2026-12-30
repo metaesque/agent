@@ -196,6 +196,66 @@ class TestServiceProbe(unittest.TestCase):
             )
             self.assertEqual(probe.logs(tail=2), "l3\nl4\n")
 
+    def test_flow_runner_models(self) -> None:
+        """Verify provider models:: targets and top-level services/runner delegation."""
+        root_mk = (PROJECT_ROOT / "Makefile").read_text(encoding="utf-8")
+        svc_mk = (PROJECT_ROOT / "services" / ".Makefile.service").read_text(encoding="utf-8")
+        ollama_dir = PROJECT_ROOT / "services" / "runners" / "ollama"
+        vllm_dir = PROJECT_ROOT / "services" / "runners" / "vllm"
+        ollama_mk = (ollama_dir / "Makefile").read_text(encoding="utf-8")
+        vllm_mk = (vllm_dir / "Makefile").read_text(encoding="utf-8")
+
+        for needle, buf, label in (
+            ("-C services/runner models", root_mk, "agent/Makefile"),
+            ("No active LLM runner assigned to $$(hostname).", root_mk, "agent/Makefile"),
+            ("models::", svc_mk, "services/.Makefile.service"),
+            ("models::", ollama_mk, "ollama/Makefile"),
+            ("SERVICE_ENV_FILE", ollama_mk, "ollama/Makefile"),
+            ("TERM=dumb", ollama_mk, "ollama/Makefile"),
+            ("models::", vllm_mk, "vllm/Makefile"),
+            ("TERM=dumb", vllm_mk, "vllm/Makefile"),
+        ):
+            self.assertTrue(
+                needle in buf,
+                f"Missing {needle!r} in {label} ({len(buf)}B, head={buf[:120]!r})",
+            )
+        for banned in ("127.0.0.1:11434", "-C services/runners/ollama models"):
+            self.assertFalse(
+                banned in root_mk,
+                f"Unexpected {banned!r} in agent/Makefile ({len(root_mk)}B)",
+            )
+
+        make_bin = next(
+            (p for p in ("/usr/bin/make", "/opt/homebrew/bin/gmake", "/bin/make") if Path(p).is_file()),
+            None,
+        )
+        if make_bin is not None:
+            for prov_dir in (ollama_dir, vllm_dir):
+                dry = subprocess.run(
+                    [make_bin, "-n", "--no-print-directory", "-C", str(prov_dir), "models"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(dry.returncode, 0, dry.stderr[:200])
+            with tempfile.TemporaryDirectory() as td:
+                stub = Path(td).resolve()
+                (stub / "Makefile").write_text(
+                    f"SERVICE_NAME = stub-runner\nFRAMEWORK_ROOT := {PROJECT_ROOT}\n"
+                    "include $(FRAMEWORK_ROOT)/services/.Makefile.service\n",
+                    encoding="utf-8",
+                )
+                res = subprocess.run(
+                    [
+                        make_bin, "--no-print-directory", "-C", str(stub),
+                        f"AGENT_STATE_DIR={stub / 'state'}", "models",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(res.returncode, 0, res.stderr[:200])
+
 
 if __name__ == "__main__":
     unittest.main()

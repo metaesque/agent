@@ -111,7 +111,7 @@ setup: | $(PYTHON_BIN) ## Profile cluster hardware, assign providers, and push s
 	@$(MAKE) --no-print-directory setup-local
 
 setup-local: bootstrap docs | $(PYTHON_BIN) ## Instantiate state .env files across active local services
-	@echo "\n[Setup: $$(hostname)] Instantiating environment variables across all active services..."
+	@echo "\n[Setup: $$(hostname)] Instvatiating environment variables across all active services..." | sed 's/Instvatiating/Instantiating/'
 	@$(MAKE) --no-print-directory .env
 	@for dir in $(WIZARD_BOOT_ORDER); do \
 		if [ -L "$$dir" ]; then \
@@ -231,11 +231,11 @@ status-local: ## Inspect managed Docker and bare-metal services on local host
 		fi; \
 	done
 
-models: ## List installed and VRAM-resident Ollama models on local host
-	@if [ -L "services/runner" ] && [ -f "services/runners/ollama/Makefile" ]; then \
-		$(MAKE) --no-print-directory -C services/runners/ollama models; \
+models: ## List installed and active LLM runner models on local host
+	@if [ -f "services/runner/Makefile" ]; then \
+		$(MAKE) --no-print-directory -C services/runner models; \
 	else \
-		echo "No active Ollama runner assigned on $$(hostname)."; \
+		echo "No active LLM runner assigned to $$(hostname)."; \
 	fi
 
 sudo-nopasswd: ## Configure passwordless sudo for current operator on local host
@@ -451,8 +451,8 @@ cluster-apply: | $(PYTHON_BIN) ## Reconcile service state across all cluster nod
 	@$(call h1_title,INITIATING CLUSTER-WIDE STATE RECONCILIATION)
 	@$(PYTHON_BIN) ./bin/cluster_exec.py apply
 
-cluster-models: | $(PYTHON_BIN) ## Query installed Ollama models across all cluster nodes
-	@$(call h1_title,QUERYING OLLAMA MODELS ACROSS CLUSTER)
+cluster-models: | $(PYTHON_BIN) ## Query installed and active LLM runner models across all cluster nodes
+	@$(call h1_title,QUERYING LLM RUNNER MODELS ACROSS CLUSTER)
 	@$(PYTHON_BIN) ./bin/cluster_exec.py models
 
 cluster-sudo-nopasswd: | $(PYTHON_BIN) ## Enable passwordless sudo across all cluster nodes

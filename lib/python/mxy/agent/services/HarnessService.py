@@ -1,7 +1,11 @@
 """Agent-level execution harness service resolving farm endpoints and secrets."""
 
+"""Agent-level execution harness service resolving farm endpoints and secrets."""
+
+import json
 import os
 from pathlib import Path
+import sys
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from mxy.agent import core  # HostPaths, SecretStore
@@ -184,6 +188,86 @@ class HarnessService:
         report["agent_root"] = str(self.agent_root)
         report["projects_root"] = str(self.projects_root)
         return report
+
+    def _resolveInputFile(
+        self, raw_path: str, base_dir: Optional[Path] = None
+    ) -> Path:
+        """Resolve an input spec or prompt file across CWD, base_dir, and root."""
+        cand = Path(raw_path).expanduser()
+        if cand.is_file():
+            return cand.resolve()
+        if not cand.is_absolute():
+            if base_dir is not None and (base_dir / cand).is_file():
+                return (base_dir / cand).resolve()
+            if (self.projects_root / cand).is_file():
+                return (self.projects_root / cand).resolve()
+        raise ValueError(f"Harness input file not found: {raw_path}")
+
+    def _loadPromptText(
+        self,
+        raw_source: str,
+        base_dir: Optional[Path] = None,
+        stdin_text: Optional[str] = None,
+    ) -> str:
+        """Load UTF-8 prompt text from stdin ('-') or a resolved disk file."""
+        clean = str(raw_source or "").strip()
+        if clean == "-":
+            return stdin_text if stdin_text is not None else sys.stdin.read()
+        target = self._resolveInputFile(clean, base_dir=base_dir)
+        return target.read_text(encoding="utf-8")
+
+    def resolveTaskRequest(
+        self,
+        cli_args: Mapping[str, Any],
+        stdin_text: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Merge optional --spec-file, --prompt-file, and CLI overrides."""
+        merged: Dict[str, Any] = {}
+        spec_base: Optional[Path] = None
+        raw_spec = str(cli_args.get("spec_file") or "").strip()
+        if raw_spec:
+            spec_path = self._resolveInputFile(raw_spec)
+            spec_base = spec_path.parent
+            loaded = json.loads(spec_path.read_text(encoding="utf-8"))
+            if not isinstance(loaded, Mapping):
+                raise ValueError("Harness spec_file must contain a JSON object.")
+            merged.update(dict(loaded))
+        for key in (
+            "provider",
+            "transport",
+            "model",
+            "effort",
+            "mode",
+            "cwd",
+            "timeout_sec",
+        ):
+            val = cli_args.get(key)
+            if val is not None:
+                merged[key] = val
+        if cli_args.get("prompt") is not None:
+            merged["prompt"] = cli_args["prompt"]
+        else:
+            p_file = cli_args.get("prompt_file") or merged.pop("prompt_file", None)
+            if p_file:
+                merged["prompt"] = self._loadPromptText(
+                    str(p_file), base_dir=spec_base, stdin_text=stdin_text
+                )
+        for lkey in ("add_dirs", "changed_files"):
+            combined = [
+                *list(merged.get(lkey) or ()),
+                *list(cli_args.get(lkey) or ()),
+            ]
+            if combined:
+                merged[lkey] = list(dict.fromkeys(str(x) for x in combined if x))
+        for bkey in ("sandbox", "verify"):
+            merged[bkey] = bool(cli_args.get(bkey) or merged.get(bkey, False))
+        if cli_args.get("stream") is not None:
+            merged["stream"] = bool(cli_args["stream"])
+        else:
+            merged["stream"] = bool(merged.get("stream", False))
+        merged.setdefault("provider", "agy")
+        merged.setdefault("timeout_sec", 120.0)
+        return merged
 
     def runTask(self, request: Mapping[str, Any]) -> Dict[str, Any]:
         """Execute one vendor-neutral harness request through HarnessRunner."""

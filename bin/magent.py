@@ -385,16 +385,19 @@ def buildHarnessParser() -> argparse.ArgumentParser:
     l_cmd.add_argument("--json", action="store_true", help="Emit JSON provider rows.")
 
     r_cmd = sub.add_parser("run", help="Execute one bounded harness task.")
-    r_cmd.add_argument("--provider", default="agy", help="Target provider id.")
+    r_cmd.add_argument("--spec-file", default=None, help="JSON task spec path.")
+    r_cmd.add_argument("--prompt-file", default=None, help="UTF-8 prompt path or '-'.")
+    r_cmd.add_argument("--provider", default=None, help="Target provider id.")
     r_cmd.add_argument("--transport", default=None, help="Transport (acp, print, openai_http).")
-    r_cmd.add_argument("--prompt", required=True, help="Task prompt text.")
+    r_cmd.add_argument("--prompt", default=None, help="Task prompt text.")
     r_cmd.add_argument("--model", default=None, help="Optional model override.")
     r_cmd.add_argument("--effort", default=None, help="Optional effort override.")
     r_cmd.add_argument("--mode", default=None, help="Optional mode override.")
     r_cmd.add_argument("--cwd", default=None, help="Optional working directory.")
     r_cmd.add_argument("--add-dir", action="append", default=[], help="Extra allowed directory.")
     r_cmd.add_argument("--sandbox", action="store_true", help="Enable CLI sandbox flag.")
-    r_cmd.add_argument("--timeout", type=float, default=120.0, help="Timeout in seconds.")
+    r_cmd.add_argument("-q", "--quiet", action="store_true", help="Suppress stderr progress.")
+    r_cmd.add_argument("--timeout", type=float, default=None, help="Timeout in seconds.")
     r_cmd.add_argument("--verify", action="store_true", help="Run PostRunVerifier after success.")
     r_cmd.add_argument(
         "--changed-file", action="append", default=[], help="Workspace-relative file to verify."
@@ -427,7 +430,9 @@ def runHarness(agent_root: Path, argv: Sequence[str]) -> int:
         else:
             print(svc.formatProvidersTable(rows, max_width=80))
         return 0
-    req = {
+    cli_args = {
+        "spec_file": parsed.spec_file,
+        "prompt_file": parsed.prompt_file,
         "provider": parsed.provider,
         "transport": parsed.transport,
         "prompt": parsed.prompt,
@@ -437,13 +442,15 @@ def runHarness(agent_root: Path, argv: Sequence[str]) -> int:
         "cwd": parsed.cwd,
         "add_dirs": list(parsed.add_dir or ()),
         "sandbox": bool(parsed.sandbox),
-        "timeout_sec": float(parsed.timeout),
+        "stream": not bool(parsed.quiet),
+        "timeout_sec": parsed.timeout,
         "verify": bool(parsed.verify),
         "changed_files": list(parsed.changed_file or ()),
     }
     try:
+        req = svc.resolveTaskRequest(cli_args)
         res = svc.runTask(req)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         sys.stderr.write(f"FATAL: {exc}\n")
         return 2
     if parsed.json:

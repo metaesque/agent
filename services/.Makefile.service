@@ -65,7 +65,7 @@ DOCKER_COMPOSE = docker compose $(if $(DUMB_TERM),--ansi never --progress plain,
 RECREATE_DEPS ?= $(wildcard $(SERVICE_SRC_DIR)/docker-compose.yml) $(if $(wildcard $(SERVICE_SRC_DIR)/.env.template),$(SERVICE_ENV_FILE),) $(if $(wildcard $(FRAMEWORK_ROOT)/.env.template),$(AGENT_STATE_DIR)/.env,)
 RESTART_DEPS ?=
 
-.PHONY: up down pre-up post-up pre-down post-down verify_service clean-state clobber-data check-logs check-status post-check-status apply restart docs logs status shell wait-healthy .env .state_recreate .state_restart
+.PHONY: up down pre-up post-up pre-down post-down verify_service clean-state clobber-data check-logs check-status post-check-status apply restart docs logs status models shell wait-healthy .env .state_recreate .state_restart
 
 define h1_title
 	echo ""; \
@@ -162,6 +162,9 @@ status::
 	elif [ ! -f "$(METAL_FILE)" ]; then \
 		docker ps -f name=^/$(SERVICE_NAME)$$; \
 	fi
+
+models::
+	@:
 
 shell::
 	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \

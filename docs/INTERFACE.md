@@ -1,6 +1,6 @@
 # agent Project Interface Index
 
-Auto-generated on 2026-12-29 23:11:11. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
+Auto-generated on 2026-12-30 08:29:38. Attach alongside CLI scripts or WORKSPACE_INTERFACE.md
 so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 1. CLI Entrypoints (bin/)
@@ -122,7 +122,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - findNode(self, host_or_uid: str) -> Optional[Device] - Match a device by UID, name, or short hostname case-insensitively.
   - mapProfileNodes(self, profile_nodes: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]] - Cross-reference profile.json nodes against static hardware JSON records.
 
-### agent/lib/python/mxy/agent/services/HarnessService.py (247 lines, 10,225 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
+### agent/lib/python/mxy/agent/services/HarnessService.py (331 lines, 13,564 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
 
 - Summary: Agent-level execution harness service resolving farm endpoints and secrets.
 - WMC Imports: mxy.agent (core), mxy.core (harness), mxy.core (log)
@@ -132,6 +132,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - buildRunner(self) -> Any - Return cached or freshly constructed mxy.core.harness.HarnessRunner.
   - listProviders(self) -> List[Dict[str, Any]] - Return readiness rows across CLI and local-farm harness providers.
   - doctor(self) -> Dict[str, Any] - Return full provider readiness and secret-free farm diagnostics.
+  - resolveTaskRequest(self, cli_args: Mapping[str, Any], stdin_text: Optional[str] = None) -> Dict[str, Any] - Merge optional --spec-file, --prompt-file, and CLI overrides.
   - runTask(self, request: Mapping[str, Any]) -> Dict[str, Any] - Execute one vendor-neutral harness request through HarnessRunner.
   - formatProvidersTable(cls, rows: Sequence[Mapping[str, Any]], max_width: int = DEFAULT_TABLE_WIDTH) -> str - Render provider readiness rows as a <= 80-column TextTable string.
   - formatDoctorText(cls, report: Mapping[str, Any], max_width: int = DEFAULT_TABLE_WIDTH) -> str - Format doctor verdict, farm summary, and provider table at <= 80 cols.
