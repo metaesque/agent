@@ -108,6 +108,11 @@ class HarnessService:
                     source = f"env:{key}" if self.environ.get(key) else f"state:{key}"
                     break
         if not endpoint:
+            proxy_host = str(
+                self.environ.get("ACTIVE_PROXY_HOST")
+                or dotenv_map.get("ACTIVE_PROXY_HOST")
+                or ""
+            ).strip()
             bind_ip = str(
                 self.environ.get("MESH_BIND_IP")
                 or dotenv_map.get("MESH_BIND_IP")
@@ -118,7 +123,10 @@ class HarnessService:
                 or dotenv_map.get("LITELLM_PORT")
                 or self.DEFAULT_LITELLM_PORT
             ).strip()
-            if bind_ip and not bind_ip.startswith(self.PLACEHOLDER_PREFIX):
+            if proxy_host and not proxy_host.startswith(self.PLACEHOLDER_PREFIX):
+                endpoint = f"http://{proxy_host}:{raw_port}/v1"
+                source = "state:ACTIVE_PROXY_HOST"
+            elif bind_ip and not bind_ip.startswith(self.PLACEHOLDER_PREFIX):
                 endpoint = f"http://{bind_ip}:{raw_port}/v1"
                 source = "state:MESH_BIND_IP"
 
@@ -319,11 +327,17 @@ class HarnessService:
         farm = report.get("farm") or {}
         endpoint = str(farm.get("endpoint") or "unconfigured")
         key_lbl = "present" if farm.get("has_api_key") else "missing"
+        backend = (
+            "google_antigravity_sdk"
+            if farm.get("sdk_available")
+            else "urllib_openai_http"
+        )
         header = (
             f"[{verdict}] Meta(Agent) Harness Doctor "
             f"({ready_cnt}/{total_cnt} providers ready)\n"
             f"  farm_endpoint : {endpoint}\n"
             f"  farm_api_key  : {key_lbl}\n"
+            f"  farm_backend  : {backend}\n"
         )
         table_txt = cls.formatProvidersTable(
             report.get("providers") or (), max_width=max_width

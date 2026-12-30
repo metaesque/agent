@@ -122,7 +122,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - findNode(self, host_or_uid: str) -> Optional[Device] - Match a device by UID, name, or short hostname case-insensitively.
   - mapProfileNodes(self, profile_nodes: Sequence[Mapping[str, Any]]) -> Dict[str, Dict[str, Any]] - Cross-reference profile.json nodes against static hardware JSON records.
 
-### agent/lib/python/mxy/agent/services/HarnessService.py (331 lines, 13,564 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
+### agent/lib/python/mxy/agent/services/HarnessService.py (345 lines, 14,137 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
 
 - Summary: Agent-level execution harness service resolving farm endpoints and secrets.
 - WMC Imports: mxy.agent (core), mxy.core (harness), mxy.core (log)

@@ -143,9 +143,9 @@ Scope: agent | Listed Files: 362 (1.84M)
 - Device.py | 2.0K 52L | ✓test; cls:Device(5m:ip,info,macAddress,plugs,mounts)
 - HardwareRegistry.py | 5.7K 154L | ✓test; cls:HardwareRegistry(7m:hardwareDir,loadRaw,saveDevice,buildDevice,loadDevices,findNode,mapProfileNodes)
 
-## agent/lib/python/mxy/agent/services (3 files, 21.1K)
+## agent/lib/python/mxy/agent/services (3 files, 21.7K)
 - __init__.py | 234B 7L
-- HarnessService.py | 13.2K 331L | ✓test; cls:HarnessService(8m:resolveFarmConfig,buildRunner,listProviders,doctor,resolveTaskRequest,runTask,formatProvidersTable,formatDoctorText)
+- HarnessService.py | 13.8K 345L | ✓test; cls:HarnessService(8m:resolveFarmConfig,buildRunner,listProviders,doctor,resolveTaskRequest,runTask,formatProvidersTable,formatDoctorText)
 - ServiceProbe.py | 7.6K 204L | ✓test; cls:ServiceProbe(6m:fromProviderSpec,resolveLogPath,resolvePidPath,status,isRunning,logs)
 
 ## agent/lib/python/mxy/agent/taxonomy (4 files, 41.7K)
@@ -714,8 +714,8 @@ Scope: agent | Listed Files: 362 (1.84M)
 - TestDevice.py | 2.7K 82L | cli; cls:TestDevice(5m)
 - TestHardwareRegistry.py | 10.0K 208L | cli; cls:TestHardwareRegistry(8m)
 
-## agent/tests/python/mxy/agent/services (2 files, 20.1K)
-- TestHarnessService.py | 9.7K 242L | cli; cls:_FakeRunner(3m),TestHarnessService(7m)
+## agent/tests/python/mxy/agent/services (2 files, 21.1K)
+- TestHarnessService.py | 10.7K 262L | cli; cls:_FakeRunner(3m),TestHarnessService(8m)
 - TestServiceProbe.py | 10.4K 261L | cli; cls:TestServiceProbe(9m)
 
 ## agent/tests/python/mxy/agent/taxonomy (3 files, 28.9K)

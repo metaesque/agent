@@ -113,6 +113,26 @@ class TestHarnessService(unittest.TestCase):
             self.assertTrue("local_farm" in doc["ready_providers"])
             self.assertFalse("sk-secret-999" in json.dumps(doc))
 
+    def test_resolveFarmConfig_proxy(self) -> None:
+        """Prefer ACTIVE_PROXY_HOST over local MESH_BIND_IP on non-proxy nodes."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / ".env.cluster").write_text(
+                "ACTIVE_PROXY_HOST=100.123.133.121\nMESH_BIND_IP=100.101.218.106\n",
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={},
+                sdk_loader=lambda: object(),
+            )
+            cfg = svc.resolveFarmConfig()
+            self.assertEqual(cfg["endpoint"], "http://100.123.133.121:4000/v1")
+            self.assertEqual(cfg["endpoint_source"], "state:ACTIVE_PROXY_HOST")
+            text = svc.formatDoctorText(svc.doctor(), max_width=80)
+            self.assertTrue("farm_backend  : urllib_openai_http" in text)
+
     def test_formatProvidersTable_width(self) -> None:
         """Keep rendered TextTable lines strictly within 80 columns."""
         rows = [
