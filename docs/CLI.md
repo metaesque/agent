@@ -157,6 +157,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Options:**
   - --dir - Target service or root directory containing .env.template.
   - --set KEY=VAL - Upsert KEY=VAL into SecretStore for target directory.
+  - --set-stdin - Read JSON object of KEY/VALUE pairs from stdin into SecretStore.
   - --all - Instantiate root and all active symlinked service directories.
   - --teardown - Remove rendered .env files instead of creating them.
   - --migrate-secrets - Migrate in-tree .env.json secrets into ~/.config/mxy/agent.
@@ -240,12 +241,18 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --timeout - Timeout in seconds.
   - --verify - Run PostRunVerifier after success.
   - --changed-file - Workspace-relative file to verify.
+  - --case - Eval case id in canary/data/evals.
+  - -c, --contender - Contender spec [label=]provider[:model][@effort] (repeatable).
+  - --list-cases - List available eval cases.
+  - --parallel - Run contenders concurrently.
+  - --cleanup - Remove clones after scoring.
 - **Subcommands:**
   - **backup** - Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.
   - **restore** - Decrypt secrets.age back into mode 0600 SecretStore scopes.
   - **doctor** - Inspect CLI and local-farm readiness.
   - **list** - List available providers and transports.
   - **run** - Execute one bounded harness task.
+  - **runcmp** - Compare 2..N providers side-by-side in isolated canary clones.
 
 ### agent/bin/newcode.py
 

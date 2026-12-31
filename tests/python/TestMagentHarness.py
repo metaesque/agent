@@ -162,6 +162,51 @@ class TestMagentHarness(unittest.TestCase):
             self.assertTrue(_MockHarnessService.last_req["verify"])
             self.assertEqual(_MockHarnessService.last_req["changed_files"], ["core/a.py"])
 
+    def test_runHarness_runcmp(self) -> None:
+        """Dispatch magent harness runcmp --list-cases and comparison JSON."""
+        mod = _loadMagentModule()
+
+        class _MockComparator:
+            def __init__(self, harness_service: Any = None) -> None:
+                self.svc = harness_service
+
+            def listCases(self) -> list[Dict[str, Any]]:
+                return [
+                    {
+                        "id": "batch_journal",
+                        "tier": "batch",
+                        "changed_files": ["canary/a.py"],
+                        "title": "Journal batch eval",
+                    }
+                ]
+
+            def runComparison(self, **kwargs: Any) -> Dict[str, Any]:
+                return {"ok": True, "case_id": kwargs["case_id"], "results": []}
+
+            @classmethod
+            def formatReportText(cls, report: Any, max_width: int = 80) -> str:
+                return f"[OK] {report['case_id']}"
+
+        with (
+            mock.patch.object(services, "HarnessService", _MockHarnessService),
+            mock.patch.object(services, "HarnessComparator", _MockComparator),
+        ):
+            buf_ls = io.StringIO()
+            with contextlib.redirect_stdout(buf_ls):
+                rc_ls = mod.runCli(["harness", "runcmp", "--list-cases"])
+            self.assertEqual(rc_ls, 0)
+            self.assertTrue("batch_journal" in buf_ls.getvalue())
+
+            buf_cmp = io.StringIO()
+            with contextlib.redirect_stdout(buf_cmp):
+                rc_cmp = mod.runCli(
+                    ["harness", "runcmp", "--case", "batch_journal", "--json"]
+                )
+            self.assertEqual(rc_cmp, 0)
+            self.assertEqual(
+                json.loads(buf_cmp.getvalue())["case_id"], "batch_journal"
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -371,10 +371,10 @@ def runTopology(agent_root: Path, argv: Sequence[str]) -> int:
     return 0
 
 def buildHarnessParser() -> argparse.ArgumentParser:
-    """Build zero-CWD argument parser for magent harness doctor, list, and run."""
+    """Build zero-CWD argument parser for magent harness doctor, list, run, and runcmp."""
     hp = argparse.ArgumentParser(
         prog="magent harness",
-        description="Inspect providers and run vendor-neutral execution harness tasks.",
+        description="Inspect providers and run or compare execution harness tasks.",
     )
     sub = hp.add_subparsers(dest="action", required=True)
 
@@ -403,12 +403,32 @@ def buildHarnessParser() -> argparse.ArgumentParser:
         "--changed-file", action="append", default=[], help="Workspace-relative file to verify."
     )
     r_cmd.add_argument("--json", action="store_true", help="Emit JSON result payload.")
+
+    c_cmd = sub.add_parser(
+        "runcmp",
+        aliases=["compare"],
+        help="Compare 2..N providers side-by-side in isolated canary clones.",
+    )
+    c_cmd.add_argument("--case", default="micro_banner", help="Eval case id in canary/data/evals.")
+    c_cmd.add_argument(
+        "-c",
+        "--contender",
+        action="append",
+        default=[],
+        help="Contender spec [label=]provider[:model][@effort] (repeatable).",
+    )
+    c_cmd.add_argument("--list-cases", action="store_true", help="List available eval cases.")
+    c_cmd.add_argument("--parallel", action="store_true", help="Run contenders concurrently.")
+    c_cmd.add_argument("--cleanup", action="store_true", help="Remove clones after scoring.")
+    c_cmd.add_argument("--timeout", type=float, default=None, help="Per-contender timeout in sec.")
+    c_cmd.add_argument("-q", "--quiet", action="store_true", help="Suppress live progress lines.")
+    c_cmd.add_argument("--json", action="store_true", help="Emit JSON comparison report.")
     return hp
 
 
 def runHarness(agent_root: Path, argv: Sequence[str]) -> int:
-    """Execute magent harness doctor, list, or run subcommands."""
-    from mxy.agent import services  # HarnessService
+    """Execute magent harness doctor, list, run, or runcmp subcommands."""
+    from mxy.agent import services  # HarnessComparator, HarnessService
 
     hp = buildHarnessParser()
     if not argv or argv[0] in ("-h", "--help"):
@@ -430,6 +450,37 @@ def runHarness(agent_root: Path, argv: Sequence[str]) -> int:
         else:
             print(svc.formatProvidersTable(rows, max_width=80))
         return 0
+    if parsed.action in ("runcmp", "compare"):
+        comp = services.HarnessComparator(harness_service=svc)
+        if parsed.list_cases:
+            cases = comp.listCases()
+            if parsed.json:
+                print(json.dumps(cases, indent=2))
+            else:
+                for c_row in cases:
+                    print(
+                        f"{c_row['id']:<16} tier={c_row['tier']:<6} "
+                        f"files={len(c_row['changed_files']):<2}  {c_row['title']}"
+                    )
+            return 0
+        try:
+            cmp_rep = comp.runComparison(
+                case_id=parsed.case,
+                contenders=list(parsed.contender) or None,
+                timeout_sec=parsed.timeout,
+                parallel=bool(parsed.parallel),
+                cleanup=bool(parsed.cleanup),
+                stream=not bool(parsed.quiet),
+            )
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"FATAL: {exc}\n")
+            return 2
+        if parsed.json:
+            print(json.dumps(cmp_rep, indent=2))
+        else:
+            print(comp.formatReportText(cmp_rep, max_width=80))
+        return 0 if cmp_rep.get("ok") else 1
+
     cli_args = {
         "spec_file": parsed.spec_file,
         "prompt_file": parsed.prompt_file,

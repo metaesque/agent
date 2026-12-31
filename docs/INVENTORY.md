@@ -1,35 +1,34 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 362 (1.84M)
+Scope: agent | Listed Files: 376 (3.19M)
 
-## agent (6 files, 526.4K)
-- .gitignore | 754B 58L
+## agent (5 files, 43.8K)
+- .gitignore | 775B 59L
 - LICENSE | 10.5K 190L
 - Makefile | 28.1K 627L
-- openclaw_releases.md | 482.6K 2464L
-- project.json | 260B 13L | json:dict(schema_version,name,version,+5)
+- project.json | 253B 13L | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L
 
-## agent/bin (40 files, 229.2K)
+## agent/bin (40 files, 232.9K)
 - .gitignore | 13B 1L
 - audit_conduits.py | 42.3K 1133L | cli; fn:emitProgress,formatNegotiated,formatUsbTier,+15
 - browser.py | 5.6K 157L | cli; fn:is_browser_running,kill_browser_on_port,get_system_chrome,+1
 - check_config.sh | 1.0K 22L
 - cluster_exec.py | 3.6K 106L | cli; fn:isDumbTerminal,buildParser,main
-- cluster_setup.py | 19.5K 507L | cli; fn:get_local_ip,is_tailscale_active,get_local_tailscale_ip,+8
+- cluster_setup.py | 19.7K 520L | cli; fn:get_local_ip,is_tailscale_active,get_local_tailscale_ip,+8
 - cluster_status.py | 2.1K 67L | cli; fn:buildParser,main
 - compare_config.sh | 1.6K 51L
 - compile_md.py | 3.4K 108L | cli; fn:buildParser,resolveInputPath,main
 - create_modelfile.py | 3.4K 81L | cli; fn:main
 - customize.py | 5.5K 144L | cli; fn:promptRoutingStrategy,promptHostPaths,buildParser,+1
 - destruct.py | 2.2K 68L | cli; fn:buildParser,main
-- env_instantiate.py | 4.7K 157L | cli; fn:buildParser,main
+- env_instantiate.py | 6.0K 201L | cli; fn:buildParser,main
 - fetch_arena.py | 3.3K 90L | cli; fn:buildParser,fetchLeaderboard,main
 - fetch_hardware_state.py | 3.6K 106L | cli; fn:getSshKey,buildParser,main
 - gateway-logs.py | 2.9K 91L | cli; fn:buildParser,main
 - highlight.py | 1.4K 49L | cli; fn:buildParser,main
 - install_docker.sh | 3.5K 84L
 - litellm_test.py | 9.2K 301L | cli; fn:loadDotenvFile,loadProxyEnv,buildParser,+2
-- magent.py | 19.9K 562L | cli; fn:buildParser,collectDoctorReport,runDoctor,+9
+- magent.py | 22.1K 613L | cli; fn:buildParser,collectDoctorReport,runDoctor,+9
 - Makefile | 1.5K 33L
 - newcode.py | 11.1K 329L | cli; fn:diffFiles,processBlock,generateSetupOutput,+4
 - newpwd.py | 758B 24L | cli; fn:generate_password,main
@@ -49,7 +48,7 @@ Scope: agent | Listed Files: 362 (1.84M)
 - sysprofile.py | 13.9K 432L | cli; fn:platform_details,main
 - todo.py | 1.4K 48L | cli; fn:main
 - verify_shutdown.py | 2.7K 84L | cli; fn:buildParser,main
-- wizard_cluster.py | 4.1K 125L | cli; fn:buildParser,getRequiredSshKey,main
+- wizard_cluster.py | 4.2K 129L | cli; fn:buildParser,getRequiredSshKey,buildSshCmd,+1
 
 ## agent/bin/demos (1 files, 5.9K)
 - competitor_research.py | 5.9K 141L | cli; fn:demo_searcher,demo_fetcher,demo_browser
@@ -57,16 +56,16 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/bin/legacy (1 files, 8.6K)
 - meta_sync.py | 8.6K 212L | cli; fn:get_manifest_files,do_push,do_pull,+1
 
-## agent/docs (11 files, 108.1K)
+## agent/docs (11 files, 115.3K)
 - AGENTS.md | 4.1K 62L
 - AUDIT_ARGON_P0.md | 5.6K 86L
 - CHANGELOG.md | 7.4K 165L
-- CLI.md | 17.6K 380L
+- CLI.md | 18.0K 387L
 - CORE.files | 1.2K bin
 - DECISIONS.md | 15.7K 273L
 - DESIGN.md | 8.6K 138L
 - IMPLEMENTATION.md | 8.8K 154L
-- INTERFACE.md | 23.1K 187L
+- INTERFACE.md | 29.8K 236L
 - Makefile | 260B 12L
 - MANIFEST.files | 15.7K bin
 
@@ -129,12 +128,14 @@ Scope: agent | Listed Files: 362 (1.84M)
 - IMPLEMENTATION.md | 2.5K 57L
 - ROADMAP.md | 1.9K 47L
 
-## agent/lib/python/mxy/agent/core (6 files, 94.4K)
+## agent/lib/python/mxy/agent/core (8 files, 103.1K)
 - __init__.py | 230B 7L
-- ClusterSyncer.py | 27.7K 734L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
-- EnvInstantiator.py | 11.0K 303L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
+- ClusterRepoPlan.py | 10.4K 277L | ✓test; cls:ClusterRepoPlan(10m:loadRepoSpecs,repoIds,sshBaseCmd,rsyncSshCmd,buildRsyncCmd,localSpecs,remoteSpecs,buildGitProbeCmd,+2)
+- ClusterSyncer.py | 21.8K 536L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
+- EnvInstantiator.py | 11.0K 304L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
 - HostPaths.py | 12.2K 318L | ✓test; cls:HostPaths(13m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveExternalDir,resolveSecretsDir,+5)
-- NodeOrchestrator.py | 29.1K 712L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
+- NodeOrchestrator.py | 17.6K 440L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
+- RunnerEnvSeeder.py | 15.7K 396L | ✓test; cls:RunnerEnvSeeder(9m:isAmdApuLinux,readDacIp,resolveVllmModel,seedOllama,seedVllm,seedLitellm,seedMedia,seedOpenclaw,+1)
 - SecretStore.py | 14.1K 393L | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
 
 ## agent/lib/python/mxy/agent/hardware (4 files, 17.8K)
@@ -143,10 +144,11 @@ Scope: agent | Listed Files: 362 (1.84M)
 - Device.py | 2.0K 52L | ✓test; cls:Device(5m:ip,info,macAddress,plugs,mounts)
 - HardwareRegistry.py | 5.7K 154L | ✓test; cls:HardwareRegistry(7m:hardwareDir,loadRaw,saveDevice,buildDevice,loadDevices,findNode,mapProfileNodes)
 
-## agent/lib/python/mxy/agent/services (3 files, 21.7K)
+## agent/lib/python/mxy/agent/services (4 files, 48.0K)
 - __init__.py | 234B 7L
+- HarnessComparator.py | 25.4K 646L | ✓test; cls:HarnessComparator(9m:evalsRoot,listCases,loadCase,parseContenderSpec,stageSandbox,evaluateClone,runComparison,formatComparisonTable,+1)
 - HarnessService.py | 13.8K 345L | ✓test; cls:HarnessService(8m:resolveFarmConfig,buildRunner,listProviders,doctor,resolveTaskRequest,runTask,formatProvidersTable,formatDoctorText)
-- ServiceProbe.py | 7.6K 204L | ✓test; cls:ServiceProbe(6m:fromProviderSpec,resolveLogPath,resolvePidPath,status,isRunning,logs)
+- ServiceProbe.py | 8.5K 223L | ✓test; cls:ServiceProbe(6m:fromProviderSpec,resolveLogPath,resolvePidPath,status,isRunning,logs)
 
 ## agent/lib/python/mxy/agent/taxonomy (4 files, 41.7K)
 - __init__.py | 234B 7L
@@ -455,15 +457,15 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/services/proxies/helicone (1 files, 1.4K)
 - index.md | 1.4K 26L
 
-## agent/services/proxies/litellm (8 files, 47.7K)
+## agent/services/proxies/litellm (8 files, 47.9K)
 - .gitignore | 13B 1L
 - config.yaml | 5.7K 183L
 - docker-compose.yml | 1.7K 39L
 - index.md | 1.7K 31L
 - Makefile | 3.0K 61L
-- utterances-agents.yaml | 9.7K 219L
+- utterances-agents.yaml | 9.7K 222L
 - utterances-interests.yaml | 12.8K 175L
-- utterances-tiers.yaml | 13.2K 184L
+- utterances-tiers.yaml | 13.4K 184L
 
 ## agent/services/proxies/litellm/advanced (6 files, 45.9K)
 - entrypoint.sh | 434B 12L
@@ -699,14 +701,16 @@ Scope: agent | Listed Files: 362 (1.84M)
 ## agent/tests/javascript (1 files, 8.3K)
 - TestOpenclawRouting.test.mjs | 8.3K 252L
 
-## agent/tests/python (1 files, 6.0K)
-- TestMagentHarness.py | 6.0K 167L | cli; cls:_MockHarnessService(6m),TestMagentHarness(3m)
+## agent/tests/python (1 files, 7.8K)
+- TestMagentHarness.py | 7.8K 212L | cli; cls:_MockHarnessService(6m),TestMagentHarness(4m)
 
-## agent/tests/python/mxy/agent/core (5 files, 78.7K)
-- TestClusterSyncer.py | 14.6K 382L | cli; cls:TestClusterSyncer(12m)
-- TestEnvInstantiator.py | 11.1K 262L | cli; cls:TestEnvInstantiator(8m)
+## agent/tests/python/mxy/agent/core (7 files, 100.6K)
+- TestClusterRepoPlan.py | 6.0K 139L | cli; cls:TestClusterRepoPlan(8m)
+- TestClusterSyncer.py | 16.6K 424L | cli; cls:TestClusterSyncer(13m)
+- TestEnvInstantiator.py | 15.8K 361L | cli; cls:TestEnvInstantiator(11m)
 - TestHostPaths.py | 10.8K 264L | cli; cls:TestHostPaths(15m)
-- TestNodeOrchestrator.py | 30.5K 719L | cli; cls:TestNodeOrchestrator(15m)
+- TestNodeOrchestrator.py | 24.8K 577L | cli; cls:TestNodeOrchestrator(13m)
+- TestRunnerEnvSeeder.py | 14.9K 317L | cli; cls:TestRunnerEnvSeeder(10m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
 
 ## agent/tests/python/mxy/agent/hardware (3 files, 19.5K)
@@ -714,11 +718,23 @@ Scope: agent | Listed Files: 362 (1.84M)
 - TestDevice.py | 2.7K 82L | cli; cls:TestDevice(5m)
 - TestHardwareRegistry.py | 10.0K 208L | cli; cls:TestHardwareRegistry(8m)
 
-## agent/tests/python/mxy/agent/services (2 files, 21.1K)
+## agent/tests/python/mxy/agent/services (3 files, 34.2K)
+- TestHarnessComparator.py | 9.8K 234L | cli; cls:_FakeEvalHarnessService(1m),TestHarnessComparator(4m)
 - TestHarnessService.py | 10.7K 262L | cli; cls:_FakeRunner(3m),TestHarnessService(8m)
-- TestServiceProbe.py | 10.4K 261L | cli; cls:TestServiceProbe(9m)
+- TestServiceProbe.py | 13.7K 345L | cli; cls:TestServiceProbe(11m)
 
 ## agent/tests/python/mxy/agent/taxonomy (3 files, 28.9K)
 - TestClusterPlanner.py | 14.0K 353L | cli; cls:TestClusterPlanner(8m)
 - TestDocCompiler.py | 7.3K 182L | cli; cls:TestDocCompiler(7m)
 - TestServiceCatalog.py | 7.6K 183L | cli; cls:TestServiceCatalog(8m)
+
+## agent/tmp (9 files, 1.74M)
+- metaclaw.txt | 257.9K 6441L
+- metaclaw2.txt | 293.9K 6758L
+- metaclaw3.txt | 265.3K 6453L
+- metaclaw4.txt | 268.1K 6109L
+- metaclaw5.txt | 277.4K 6257L
+- metaclaw6.txt | 199.5K 4858L
+- metaclaw6.txt~ | 207.1K bin
+- metaclaw7.txt | 7.7K 184L
+- metaclaw7.txt~ | 7.7K bin
