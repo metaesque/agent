@@ -3,7 +3,6 @@
 
 import argparse
 import subprocess
-import sys
 from typing import List, Optional, Sequence
 
 OBSERVABILITY_CONTAINERS = frozenset({
@@ -16,6 +15,12 @@ OBSERVABILITY_CONTAINERS = frozenset({
     "tailscale-network",
     "signoz-tracer",
 })
+
+MANAGED_RUNNER_CONTAINERS = frozenset({
+    "vllm-runner",
+})
+
+MANAGED_BARE_PROCESSES = ("ollama", "agentbrowser", "vllm", "vllm-runner")
 
 
 def buildParser() -> argparse.ArgumentParser:
@@ -47,6 +52,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         containers = [c.strip() for c in res.stdout.splitlines() if c.strip()]
         for name in containers:
+            if name in MANAGED_RUNNER_CONTAINERS:
+                issues.append(f"Leftover runner container: {name}")
+                continue
             if args.mode == "halt":
                 if (
                     name not in OBSERVABILITY_CONTAINERS
@@ -64,7 +72,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ["ps", "-A", "-o", "comm"], capture_output=True, text=True, check=False
         )
         processes = {ln.strip() for ln in proc_res.stdout.splitlines() if ln.strip()}
-        for bare_bin in ("ollama", "agentbrowser"):
+        for bare_bin in MANAGED_BARE_PROCESSES:
             if bare_bin in processes:
                 issues.append(f"Leftover bare-metal process: {bare_bin}")
     except OSError:

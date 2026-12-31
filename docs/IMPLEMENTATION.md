@@ -56,6 +56,16 @@ personas:
    group permissions) and configure passwordless sudo via make -C agent
    sudo-nopasswd when unattended remote orchestration is required.
 
+### Headless Development and Stable-Tag Recovery
+
+- **Terminal SSH and Emacs TRAMP:** Perform cluster edits directly on nodes
+  over Tailscale SSH via terminal editors or remotely from a laptop using Emacs
+  TRAMP (C-x C-f /ssh:operator@100.x.y.z:/path/to/file) without duplicating
+  local .emacs.d configurations across hosts.
+- **Git Stable-Tag Rollback:** Inspect a known-good release via git fetch
+  --tags and git checkout TAG, branch cleanly via git checkout -b fix-branch
+  TAG, or rewind a broken branch deliberately via git reset --hard TAG.
+
 ### Hardware Expansion Workflow (Pullcfg -> Profile -> Topology -> Pull -> Apply)
 
 1. **Pull Discovered Hardware State:** Run make -C agent pullcfg on the laptop
@@ -138,17 +148,43 @@ local LLM-as-a-Judge complexity scoring, and reactive fallback chains:
   assign static DHCP reservations for unicast Kasa HS300 polling, and inspect
   live service health programmatically via mxy.agent.services.ServiceProbe.
 
-### Managed Service Endpoints and Reference Workflows
+### Managed Service Endpoints, Runbooks, and New-Service Checklist
 
-- **External Interaction Demo:** bin/demos/competitor_research.py demonstrates
-  the three-stage Execution Plane pipeline chaining SearXNG discovery
-  (127.0.0.1:9003), Crawl4AI Markdown extraction (127.0.0.1:11235), and Browser
-  Use interactive Chromium automation (127.0.0.1:8080).
-- **Core Service Verification:** OpenClaw Gateway UI/TUI runs on
-  127.0.0.1:18789 (or HTTPS via Tailscale Serve), LiteLLM Proxy on
-  MESH_BIND_IP:4000/v1/models, bare-metal Ollama on MESH_BIND_IP:11434,
-  Dual-Spark vLLM on MESH_BIND_IP:8000/v1/models, ComfyUI on MESH_BIND_IP:8188,
-  Kokoro TTS on MESH_BIND_IP:8880, Stable Audio on MESH_BIND_IP:5000, Grafana
-  on MESH_BIND_IP:3000, VictoriaMetrics on MESH_BIND_IP:8428, VictoriaLogs on
-  MESH_BIND_IP:9428/select/vmui, PostgreSQL on 127.0.0.1:5432, and
-  authenticated Redis on 127.0.0.1:6379.
+- **Three-Stage External Interaction Pipeline:** bin/demos/competitor_research.py
+  separates three distinct Execution Plane roles: (1) Searcher (searxng on
+  127.0.0.1:9003, /search?q=...&format=json) discovers where information lives
+  without paid tracking APIs; (2) Fetcher (crawl4ai on 127.0.0.1:11235,
+  /health, requiring CRAWL4AI_API_TOKEN) reads pages and strips HTML/nav noise
+  into clean Markdown; and (3) Browser (browseruse on 127.0.0.1:8080, POST
+  /tasks) acts inside real Chromium to click interactive controls such as
+  Annual/Monthly pricing toggles, observable live at
+  http://TAILSCALE_IP:8080/vnc.html.
+- **Telemetry and Gateway CLI Runbooks:**
+  - **Tailscale Serve/Funnel:** Inspect mesh IPs with tailscale status and
+    publish HTTPS Secure Contexts via tailscale serve --bg 18789.
+  - **VictoriaLogs LogsQL:** Query raw logs via curl -s
+    http://localhost:9428/select/logsql/query?query=_stream_id:* or browse
+    http://TAILSCALE_IP:9428/select/vmui.
+  - **VictoriaMetrics MetricsQL:** Query metrics via curl -s
+    http://localhost:8428/api/v1/query?query=system_uptime or configure Grafana
+    (http://TAILSCALE_IP:3000) with Prometheus datasource
+    http://active-tsdb:8428.
+  - **Telegraf Dry-Run and Direct Script Test:** Validate collector parsing
+    without writing live metrics via docker exec telegraf-collector telegraf
+    --config /etc/telegraf/telegraf.conf --test, or inspect raw Influx lines
+    via docker exec telegraf-collector /opt/venv/bin/python
+    /metaclaw/features/kasa/bin/power_kasa.py.
+  - **Core Service Shells:** Attach to OpenClaw TUI via docker exec -it
+    openclaw-gateway openclaw tui, PostgreSQL via docker exec -it
+    postgres-memory psql -U postgres -d openclaw_db, Redis via docker exec -it
+    redis-cache redis-cli, and bare-metal Ollama via
+    services/runners/ollama/bin/ollama run MODEL.
+- **Adding a New Service Category:**
+  1. Create services/PLURAL_UID/.service.json defining uid, uids, name, names,
+     category, and purpose, plus provider folders with .provider.json,
+     .env.template, docker-compose.yml (including healthcheck), and a Makefile
+     including services/.Makefile.service.
+  2. Register the service in .planes.json and root agent/Makefile boot order
+     without adding legacy -include .env lines.
+  3. Run bin/compile_md.py --setup to compile updated PLANES, TIERS, SERVICES,
+     and provider index documentation into METACLAW_PARENT/state/agent/.

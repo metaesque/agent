@@ -143,13 +143,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Options:**
   - --profile - Override profile.json path.
 
-### agent/bin/destruct.py
-
-- **Summary:** Zero-CWD CLI splitting monolithic structure.json into taxonomy fragments.
-- **Invoke:** python3 agent/bin/destruct.py
-- **Options:**
-  - -i, --input - Override path to monolithic structure.json.
-
 ### agent/bin/env_instantiate.py
 
 - **Summary:** Zero-CWD CLI to render .env files and migrate .env.json secrets.
@@ -211,63 +204,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 - **Summary:** Zero-CWD Meta(Agent) CLI entrypoint for cluster sync, setup, and diagnostics.
 - **Invoke:** python3 agent/bin/magent.py
-- **Options:**
-  - --agent-root - Optional explicit override for the Meta(Agent) project directory.
-  - subcommand - Target subcommand (doctor, secrets, topology, harness, conduits, status, pull, setup, orchestrate, env, todo).
-  - args - Trailing arguments forwarded to the selected subcommand.
-  - --json - Emit machine-readable JSON diagnostics.
-  - -r, --recipient - Explicit age recipient public key (or METACLAW_AGE_RECIPIENT).
-  - -R, --recipients-file - Path to age recipients file (or METACLAW_AGE_RECIPIENTS_FILE).
-  - -o, --archive - Override destination secrets.age path outside tracked repo.
-  - -i, --identity - Path to age private identity key (defaults to ~/.config/mxy/agent/age.key).
-  - -a, --archive - Override source secrets.age path.
-  - --no-overwrite - Preserve existing local mode 0600 scope files without overwriting.
-  - --runners - Comma-separated compute hostnames assigned to LLM runner service.
-  - --routing-strategy - Update OpenClaw gateway prompt routing strategy in profile.json.
-  - --granularity - Optional semantic routing granularity when using semantic_predictive.
-  - --profile - Optional explicit override path for cluster profile.json.
-  - --spec-file - JSON task spec path.
-  - --prompt-file - UTF-8 prompt path or '-'.
-  - --provider - Target provider id.
-  - --transport - Transport (acp, print, openai_http).
-  - --prompt - Task prompt text.
-  - --model - Optional model override.
-  - --effort - Optional effort override.
-  - --mode - Optional mode override.
-  - --cwd - Optional working directory.
-  - --add-dir - Extra allowed directory.
-  - --sandbox - Enable CLI sandbox flag.
-  - -q, --quiet - Suppress stderr progress.
-  - --timeout - Timeout in seconds.
-  - --verify - Run PostRunVerifier after success.
-  - --changed-file - Workspace-relative file to verify.
-  - --case - Eval case id in canary/data/evals.
-  - -c, --contender - Contender spec [label=]provider[:model][@effort] (repeatable).
-  - --list-cases - List available eval cases.
-  - --parallel - Run contenders concurrently.
-  - --cleanup - Remove clones after scoring.
-- **Subcommands:**
-  - **backup** - Encrypt mode 0600 secret scopes into METACLAW_CONFIG/secrets.age.
-  - **restore** - Decrypt secrets.age back into mode 0600 SecretStore scopes.
-  - **doctor** - Inspect CLI and local-farm readiness.
-  - **list** - List available providers and transports.
-  - **run** - Execute one bounded harness task.
-  - **runcmp** - Compare 2..N providers side-by-side in isolated canary clones.
-
-### agent/bin/newcode.py
-
-- **Summary:** Zero-CWD legacy manifest packager and delimited file block applier.
-- **Invoke:** python3 agent/bin/newcode.py
-- **Options:**
-  - input_file
-  - -s, --setup
-  - -b, --batch
-  - -o, --output
-  - -l, --lines
-
-### agent/bin/newpwd.py
-
-- **Invoke:** python3 agent/bin/newpwd.py
 
 ### agent/bin/node_setup.py
 
@@ -309,14 +245,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Options:**
   - AGENT_NAME - Agent persona slug under OpenClaw gateway config.
 
-### agent/bin/parse_prompts_oc.py
-
-- **Summary:** Parse OpenClaw prompts
-- **Invoke:** python3 agent/bin/parse_prompts_oc.py
-- **Options:**
-  - agent_name - Name of the agent
-  - --raw - Print raw .jsonl files but cleaned up
-
 ### agent/bin/postgres_analysis.py
 
 - **Summary:** Zero-CWD LiteLLM PostgreSQL spend-log query and summary CLI.
@@ -344,10 +272,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --dry-run - Probe cluster worktrees without pulling or running rsync.
   - --skip-config - Skip rsyncing METACLAW_CONFIG directory to remote nodes.
   - -v, --verbose - Print per-node raw SSH, Git, and rsync command output.
-
-### agent/bin/render_templates.py
-
-- **Invoke:** python3 agent/bin/render_templates.py
 
 ### agent/bin/sync_cluster.py
 

@@ -303,7 +303,7 @@ class ServiceCatalog:
     def backupFile(
         self, file_path: str | Path, quiet: bool = False
     ) -> Optional[Path]:
-        """Move an existing file into .versions/ with an mtime timestamp suffix."""
+        """Move an existing file into state/agent/.versions/ with mtime suffix."""
         target = self._resolveTarget(file_path)
         if not target.is_file():
             return None
@@ -314,7 +314,10 @@ class ServiceCatalog:
 
         mtime = target.stat().st_mtime
         stamp = time.strftime("%Y%m%d%H%M%S", time.localtime(mtime))
-        backup_dir = self.agent_root / ".versions" / rel_path.parent
+        state_dir = core.HostPaths.resolveAgentStateDir(
+            self.agent_root, environ=self.environ
+        )
+        backup_dir = state_dir / ".versions" / rel_path.parent
         backup_dir.mkdir(parents=True, exist_ok=True)
         backup_path = backup_dir / f"{target.name}.{stamp}"
         shutil.move(str(target), str(backup_path))

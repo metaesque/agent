@@ -1,7 +1,9 @@
 services:
   stableaudio-acoustic-runner:
-    # Bypasses host-specific GID permission mapping for /dev/dri
-    privileged: true
+    # Grants unprivileged ROCm/KFD and DRI GPU access via host render/video groups
+    group_add:
+      - render
+      - video
     devices:
       - "/dev/kfd:/dev/kfd"
       - "/dev/dri:/dev/dri"

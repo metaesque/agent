@@ -16,11 +16,11 @@ for _lib in (
     if _lib.is_dir() and str(_lib) not in sys.path:
         sys.path.insert(0, str(_lib))
 
-from mxy.agent import taxonomy  # DocCompiler, ServiceCatalog  # noqa: E402
+from mxy.agent import core, taxonomy  # DocCompiler, HostPaths, ServiceCatalog  # noqa: E402
 
 
 class TestDocCompiler(unittest.TestCase):
-    """Verifies list normalization, HTML guide rendering, and catalog docs."""
+    """Verifies list normalization, HTML guide rendering, and state catalog docs."""
 
     @staticmethod
     def _scaffoldCatalog(base: Path) -> tuple[Path, taxonomy.ServiceCatalog]:
@@ -138,27 +138,33 @@ class TestDocCompiler(unittest.TestCase):
                 comp.compileFile("docs/missing.md")
 
     def test_compileCatalog_full(self) -> None:
-        """Generate docs/legacy registries and provider index files."""
+        """Route compiled PLANES, TIERS, SERVICES, and indexes into state/agent."""
         with tempfile.TemporaryDirectory() as td:
             root, cat = self._scaffoldCatalog(Path(td).resolve())
+            state_dir = core.HostPaths.resolveAgentStateDir(root, environ={})
             comp = taxonomy.DocCompiler(catalog=cat)
             written = comp.compileCatalog(quiet=True)
             self.assertEqual(len(written), 5)
-            self.assertTrue((root / "docs" / "legacy" / "PLANES.md").is_file())
-            self.assertTrue((root / "docs" / "legacy" / "TIERS.md").is_file())
+            self.assertTrue((state_dir / "docs" / "PLANES.md").is_file())
+            self.assertTrue((state_dir / "docs" / "TIERS.md").is_file())
+            self.assertFalse((root / "docs" / "legacy" / "PLANES.md").exists())
+            self.assertFalse(
+                (root / "services" / "proxies" / "litellm" / "index.md").exists()
+            )
             svc_text = (
-                root / "docs" / "legacy" / "SERVICES.md"
+                state_dir / "docs" / "SERVICES.md"
             ).read_text(encoding="utf-8")
             self.assertTrue("services/proxies/" in svc_text)
             prov_md = (
-                root / "services" / "proxies" / "litellm" / "index.md"
+                state_dir / "services" / "proxies" / "litellm" / "index.md"
             ).read_text(encoding="utf-8")
             self.assertTrue("Verify port 4000 responds." in prov_md)
 
     def test_compileCatalog_template(self) -> None:
-        """Substitute __DIAGNOSTICS__ placeholder inside index.template.md."""
+        """Substitute __DIAGNOSTICS__ in index.template.md and write to state/agent."""
         with tempfile.TemporaryDirectory() as td:
             root, cat = self._scaffoldCatalog(Path(td).resolve())
+            state_dir = core.HostPaths.resolveAgentStateDir(root, environ={})
             tpl = (
                 root
                 / "services"
@@ -172,7 +178,9 @@ class TestDocCompiler(unittest.TestCase):
             )
             comp = taxonomy.DocCompiler(catalog=cat)
             comp.compileCatalog(quiet=True)
-            prov_md = (tpl.parent / "index.md").read_text(encoding="utf-8")
+            prov_md = (
+                state_dir / "services" / "proxies" / "litellm" / "index.md"
+            ).read_text(encoding="utf-8")
             self.assertTrue("Custom LiteLLM" in prov_md)
             self.assertFalse("__DIAGNOSTICS__" in prov_md)
             self.assertTrue("Diagnostic Checks (proxy litellm)" in prov_md)

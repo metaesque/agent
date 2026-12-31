@@ -1,5 +1,8 @@
 """Unit tests for mxy.agent.services.ServiceProbe Docker and bare-metal probes."""
 
+"""Unit tests for mxy.agent.services.ServiceProbe Docker and bare-metal probes."""
+
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -69,6 +72,36 @@ class TestServiceProbe(unittest.TestCase):
             state_log.parent.mkdir(parents=True, exist_ok=True)
             state_log.write_text("evacuated\n", encoding="utf-8")
             self.assertEqual(probe.resolveLogPath(), state_log)
+
+    def test_resolveLogPath_plural(self) -> None:
+        """Resolve irregular and invariant plural uids from .service.json."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            root = base / "workspace" / "src" / "projects" / "agent"
+            for uids, uid, prov in (
+                ("proxies", "proxy", "litellm"),
+                ("ci", "ci", "drone"),
+            ):
+                s_dir = root / "services" / uids
+                (s_dir / prov).mkdir(parents=True)
+                (s_dir / ".service.json").write_text(
+                    json.dumps({"uid": uid, "uids": uids}), encoding="utf-8"
+                )
+            proxy_probe = services.ServiceProbe(
+                "proxy", "litellm", is_dockerized=False, agent_root=root, environ={}
+            )
+            ci_probe = services.ServiceProbe(
+                "ci", "drone", is_dockerized=False, agent_root=root, environ={}
+            )
+            state_svcs = base / "state" / "agent" / "services"
+            self.assertEqual(
+                proxy_probe.resolveLogPath(),
+                state_svcs / "proxies" / "litellm" / "litellm.log",
+            )
+            self.assertEqual(
+                ci_probe.resolvePidPath(),
+                state_svcs / "ci" / "drone" / ".drone.pid",
+            )
 
     def test_resolvePidPath(self) -> None:
         """Resolve state/agent/.ollama.pid and detect live PID without explicit path."""
@@ -255,6 +288,57 @@ class TestServiceProbe(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(res.returncode, 0, res.stderr[:200])
+
+    def test_flow_makeGuards(self) -> None:
+        """Verify passive Make guards, fail-fast calls, and AUTO_PASSWORD templates."""
+        root_mk = (PROJECT_ROOT / "Makefile").read_text(encoding="utf-8")
+        svc_mk = (PROJECT_ROOT / "services" / ".Makefile.service").read_text(
+            encoding="utf-8"
+        )
+        crawl_tpl = (
+            PROJECT_ROOT / "services" / "fetchers" / "crawl4ai" / ".env.template"
+        ).read_text(encoding="utf-8")
+        searx_tpl = (
+            PROJECT_ROOT / "services" / "searchers" / "searxng" / ".env.template"
+        ).read_text(encoding="utf-8")
+
+        passive_line = next(
+            (ln for ln in svc_mk.splitlines() if ln.startswith("PASSIVE_SERVICE_GOALS")),
+            "",
+        )
+        for goal in (
+            "help",
+            "check-status",
+            "post-check-status",
+            "wait-healthy",
+            "verify_service",
+            "docs",
+        ):
+            self.assertTrue(
+                goal in passive_line,
+                f"Missing {goal!r} in PASSIVE_SERVICE_GOALS ({passive_line[:120]!r})",
+            )
+        self.assertTrue(
+            "status-local" in root_mk,
+            f"Missing 'status-local' in agent/Makefile ({len(root_mk)}B)",
+        )
+        for banned in (
+            "-C $$REAL_DIR apply || true",
+            "-C $$REAL_DIR wait-healthy || true",
+            "-C $$REAL_DIR check-status || true",
+        ):
+            self.assertFalse(
+                banned in root_mk,
+                f"Unexpected error swallowing {banned!r} in agent/Makefile ({len(root_mk)}B)",
+            )
+        self.assertTrue(
+            "CRAWL4AI_API_TOKEN=change_me_to_AUTO_PASSWORD" in crawl_tpl,
+            f"Missing AUTO_PASSWORD in crawl4ai template ({len(crawl_tpl)}B)",
+        )
+        self.assertTrue(
+            "SEARXNG_SECRET_KEY=change_me_to_AUTO_PASSWORD" in searx_tpl,
+            f"Missing AUTO_PASSWORD in searxng template ({len(searx_tpl)}B)",
+        )
 
 
 if __name__ == "__main__":

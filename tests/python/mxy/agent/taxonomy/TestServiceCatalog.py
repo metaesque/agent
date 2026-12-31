@@ -16,7 +16,7 @@ for _lib in (
     if _lib.is_dir() and str(_lib) not in sys.path:
         sys.path.insert(0, str(_lib))
 
-from mxy.agent import taxonomy  # ServiceCatalog  # noqa: E402
+from mxy.agent import core, taxonomy  # HostPaths, ServiceCatalog  # noqa: E402
 
 
 class TestServiceCatalog(unittest.TestCase):
@@ -163,10 +163,11 @@ class TestServiceCatalog(unittest.TestCase):
             self.assertIn("ollama", reloaded["services"]["runner"]["providers"])
 
     def test_saveFile_backup(self) -> None:
-        """Archive prior file version under .versions/ before overwriting."""
+        """Archive prior file version under state/agent/.versions/ before overwrite."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td).resolve() / "agent"
             root.mkdir(parents=True)
+            state_dir = core.HostPaths.resolveAgentStateDir(root, environ={})
             cat = taxonomy.ServiceCatalog(
                 agent_root=root, environ={}, stream=io.StringIO()
             )
@@ -174,7 +175,8 @@ class TestServiceCatalog(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "v1\n")
             cat.saveFile("docs/NOTE.md", "v2\n", backup=True, quiet=True)
             self.assertEqual(target.read_text(encoding="utf-8"), "v2\n")
-            backups = list((root / ".versions" / "docs").glob("NOTE.md.*"))
+            self.assertFalse((root / ".versions").exists())
+            backups = list((state_dir / ".versions" / "docs").glob("NOTE.md.*"))
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_text(encoding="utf-8"), "v1\n")
 

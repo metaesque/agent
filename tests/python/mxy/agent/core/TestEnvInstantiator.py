@@ -1,10 +1,17 @@
 """Unit tests for mxy.agent.core.EnvInstantiator template rendering."""
 
+"""Unit tests for mxy.agent.core.EnvInstantiator template rendering."""
+
+import importlib.util
+import io
+import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 PROJECTS_ROOT = PROJECT_ROOT.parent
@@ -256,6 +263,98 @@ class TestEnvInstantiator(unittest.TestCase):
             )
             self.assertFalse((agent_root / ".env").exists())
             self.assertFalse((prov / ".env").exists())
+
+    def test_instantiateDir_auto(self) -> None:
+        """Mint and persist AUTO_PASSWORD tokens with zero TEARDOWN_DUMMY_VALUE."""
+        with tempfile.TemporaryDirectory() as td:
+            parent, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            prov = agent_root / "services" / "proxies" / "litellm"
+            (prov / ".env.template").write_text(
+                "DB_PASS=change_me_to_AUTO_PASSWORD\n"
+                "ACTIVE_PROXY_KEY=change_me_to_AUTO_PASSWORD_SK\n"
+                "GEMINI_API_KEY=change_me_to_GEMINI_API_KEY[]\n",
+                encoding="utf-8",
+            )
+            store.saveScope(prov, {"GEMINI_API_KEY": "TEARDOWN_DUMMY_VALUE"})
+            inst = core.EnvInstantiator(
+                agent_root=agent_root, secret_store=store, environ={}
+            )
+            inst.instantiateDir(prov, interactive=False)
+            state_env = (
+                parent / "state" / "agent" / "services" / "proxies" / "litellm" / ".env"
+            )
+            first_body = state_env.read_text(encoding="utf-8")
+            self.assertFalse("TEARDOWN_DUMMY_VALUE" in first_body)
+            self.assertTrue("GEMINI_API_KEY=\n" in first_body)
+            saved = store.loadScope(prov)
+            self.assertEqual(len(saved["DB_PASS"]), 24)
+            self.assertTrue(str(saved["ACTIVE_PROXY_KEY"]).startswith("sk-"))
+            self.assertFalse("GEMINI_API_KEY" in saved)
+
+            inst.instantiateDir(prov, interactive=False)
+            self.assertEqual(state_env.read_text(encoding="utf-8"), first_body)
+
+    def test_flow_cli_stdin(self) -> None:
+        """Ignore environ PWD and upsert JSON secrets via env_instantiate --set-stdin."""
+        cli_path = PROJECT_ROOT / "bin" / "env_instantiate.py"
+        spec = importlib.util.spec_from_file_location("_test_env_cli", cli_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as td:
+            _, agent_root, store = self._scaffoldFixture(Path(td).resolve())
+            prov = agent_root / "services" / "proxies" / "litellm"
+            self.assertEqual(
+                mod._inferTargetDir(agent_root, None, {"PWD": str(prov)}),
+                agent_root,
+            )
+            self.assertEqual(
+                mod._inferTargetDir(agent_root, "./services/proxies/litellm"),
+                prov,
+            )
+            payload = io.StringIO(
+                json.dumps({"ACTIVE_PROXY_KEY": "sk-stdin-secret", "GEMINI_API_KEY": "g-1"})
+            )
+            count = mod._applySetStdin(store, prov, payload, delete_legacy=True)
+            self.assertEqual(count, 2)
+            self.assertEqual(
+                store.loadScope(prov),
+                {"ACTIVE_PROXY_KEY": "sk-stdin-secret", "GEMINI_API_KEY": "g-1"},
+            )
+
+    def test_flow_remote_ssh(self) -> None:
+        """Enforce accept-new SSH and stdin secret piping across cluster CLIs."""
+        setup_path = PROJECT_ROOT / "bin" / "cluster_setup.py"
+        wiz_path = PROJECT_ROOT / "bin" / "wizard_cluster.py"
+        spec_s = importlib.util.spec_from_file_location("_test_cluster_setup", setup_path)
+        assert spec_s is not None and spec_s.loader is not None
+        setup_mod = importlib.util.module_from_spec(spec_s)
+        spec_s.loader.exec_module(setup_mod)
+
+        captured = {}
+
+        def fake_subproc(cmd, **kwargs):
+            captured["cmd"] = list(cmd)
+            captured["input"] = kwargs.get("input")
+            return subprocess.CompletedProcess(list(cmd), 0, "", "")
+
+        with mock.patch.object(setup_mod.subprocess, "run", side_effect=fake_subproc):
+            setup_mod.run_remote(
+                "100.64.0.2", "wmh", None, "cmd", hide=True, stdin_data='{"K":"V"}'
+            )
+        self.assertTrue("StrictHostKeyChecking=accept-new" in captured["cmd"])
+        self.assertFalse("UserKnownHostsFile=/dev/null" in captured["cmd"])
+        self.assertEqual(captured["input"], '{"K":"V"}')
+
+        setup_src = setup_path.read_text(encoding="utf-8")
+        wiz_src = wiz_path.read_text(encoding="utf-8")
+        for label, src in (("cluster_setup.py", setup_src), ("wizard_cluster.py", wiz_src)):
+            self.assertFalse("UserKnownHostsFile=/dev/null" in src, label)
+            self.assertFalse("StrictHostKeyChecking=no" in src, label)
+            self.assertTrue("StrictHostKeyChecking=accept-new" in src, label)
+        self.assertTrue("--set-stdin" in setup_src)
+        self.assertFalse("--set {" in setup_src)
 
 
 if __name__ == "__main__":

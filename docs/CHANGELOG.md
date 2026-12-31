@@ -3,6 +3,42 @@
 Chronological record of architectural, security, orchestration, and hardware
 enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
 
+## [2026-12-30] - Step 5C Storage/Conduits OO, magent CLI, & Legacy Docs
+
+### Added
+
+- **Hardened Storage and Conduit Subpackage Classes:** Extracted
+  mxy.agent.hardware.ClawDiskManager, ConduitProber, ConduitAuditor, and
+  KasaTelemetry plus mxy.agent.core.AgentCli with 1:1 Seatbelt unit tests,
+  converting clawdisk_setup.py, audit_conduits.py, power_kasa.py, and
+  magent.py into thin zero-CWD delegates.
+- **Complete Legacy Institutional Memory Consolidation:** Migrated all unique
+  architectural proofs, hardware sizing, historical root causes, and operator
+  runbooks from docs/legacy/ into active docs/{AGENTS,DESIGN,DECISIONS,
+  IMPLEMENTATION,CHANGELOG}.md and aligned features/kasa/docs/.
+
+### Changed
+
+- **State-Routed Taxonomy Compilers and Read-Only Telemetry Mounts:** Routed
+  DocCompiler.compileCatalog outputs and ServiceCatalog.backupFile .versions/
+  archives into METACLAW_PARENT/state/agent/, mounted AGENT_STATE_DIR read-only
+  in fluentbit and telegraf compose files, pointed fluent-bit.conf at evacuated
+  /state/agent/services/runners/ollama/ollama.log, and repointed
+  features/kasa/bin/kasa_alert.sh at VictoriaMetrics /api/v1/query.
+
+### Fixed
+
+- **NFS Scoping, Accept-New SSH, Fail-Closed Kasa, and Process Safety:**
+  Removed recursive chmod 0777 and chown -R and blocked /home/metaclaw exports
+  in ClawDiskManager (scoping exports to /32 profile.json IPs with
+  hard,noatime,timeo=150,retrans=3 and exportfs -ra); enforced
+  StrictHostKeyChecking=accept-new in ConduitProber; failed closed to False in
+  KasaTelemetry.isControlPlane() when profile.json is absent; removed duplicate
+  module docstring and CWD-first file fallback in HarnessService; added
+  -sTCP:LISTEN to lsof in ollama/Makefile and browser.py (dropping shell=True);
+  removed destructive userdel -r ollama from ollama/install.sh; and added
+  vllm-runner checks to verify_shutdown.py.
+
 ## [2026-12-29] - Phase 4 Dual-Spark RoCEv2 vLLM, APU Media, Vulkan, & Routing
 
 ### Added
@@ -77,14 +113,18 @@ enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
 
 ### Added
 
-- **ComfyUI ROCm Environment Guards:** Configured Strix Halo ROCm allocator and
-  MIOpen environment overrides to avoid memory allocation deadlocks.
+- **ComfyUI ROCm Environment Guards:** Injected PYTORCH_TUNABLEOP_ENABLED=0,
+  MIOPEN_FIND_MODE=2, and HSA_ENABLE_SDMA=0 into docker-compose.amd.yml to
+  prevent ROCm memory allocation deadlocks and attention compilation loops on
+  Strix Halo APUs.
 
 ### Changed
 
 - **Targeted Unicast Kasa Polling:** Switched features/kasa/bin/power_kasa.py
-  from UDP broadcast discovery to targeted unicast polling to traverse Wi-Fi
-  bridge broadcast isolation, and refined cluster_setup.py SSH prompts.
+  from UDP broadcast (Discover.discover()) to targeted unicast polling
+  (Discover.discover_single()) to bypass ISP router (Shaw) firmware updates that
+  silently isolated UDP broadcast traffic across Wi-Fi bridges, and refined
+  cluster_setup.py SSH prompts.
 
 ## [2026-08-07] - ClawDisk Distributed Storage Mesh Stabilization
 
@@ -107,24 +147,42 @@ enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
 ### Added
 
 - **Hardware Registry Mounts and Driverless GPU Polling:** Added block-device
-  UUID mount descriptors in HardwareRegistry and implemented AMD sysfs plus
-  privileged /hostfs chroot NVIDIA telemetry polling for Telegraf and Grafana.
+  UUID mount descriptors in HardwareRegistry and implemented AMD sysfs
+  (/sys/class/drm/card*) plus privileged /hostfs chroot NVIDIA telemetry
+  polling for Telegraf and Grafana dashboards.
+
+### Fixed
+
+- **Telegraf UID-999 Chroot Paradox and Grafana Regex Escaping:** Overrode the
+  stock Telegraf Docker entrypoint.sh (which forcibly dropped root to UID 999
+  and broke chroot /hostfs GPU scraping) with user root and entrypoint
+  ["telegraf"], and fixed double-quoted YAML backslash escaping in Grafana
+  healthcheck regexes.
 
 ## [2026-08-02] - Metrics Observability Stack
 
 ### Added
 
 - **TSDB, Collector, and Visualizer Taxonomy:** Added VictoriaMetrics,
-  Telegraf, and Grafana service providers with automated pre-boot volume
-  ownership initialization and 30-day retention defaults.
+  Telegraf, and Grafana service providers allocated across Archive, Edge, and
+  Control planes.
+
+### Fixed
+
+- **Grafana Volume Init and VictoriaMetrics Retention Syntax:** Injected an
+  Alpine grafana-init container running chown -R 472:0 prior to boot to resolve
+  root volume permission crashes, and changed VictoriaMetrics retention from
+  invalid 1M syntax to 30d to resolve startup crashes.
 
 ## [2026-07-28] - Isolated Ollama Binary Extraction & Modelfile Wrapper
 
 ### Added
 
-- **Localized Ollama Daemon and Modelfile Tooling:** Localized bare-metal
-  Ollama binaries under services/runners/ollama/, cleaned conflicting global
-  /usr/local/bin/ollama services on Linux, and added bin/create_modelfile.py.
+- **Localized Ollama Daemon and Llama-4 Modelfile Fix:** Localized bare-metal
+  Ollama binaries under services/runners/ollama/, cleared conflicting global
+  /usr/local/bin/ollama services on Linux, and added bin/create_modelfile.py
+  with explicit Llama-4 start_header_id token boundaries to suppress trailing
+  assistant generation leaks.
 
 ## [2026-07-26] - Semantic-Predictive Routing & Hierarchical Orchestrators
 
@@ -158,8 +216,15 @@ enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
 
 ### Added
 
-- **Native SSH Cluster Setup and Bare-Metal Tailscale Lifelines:** Replaced
-  pure-Python SSH clients with native OpenSSH subprocess calls supporting
-  Tailscale machine-identity auth, added centralized cluster_status.py probes,
-  protected headless bare-metal Tailscale from container teardown, detached
-  Ollama from SSH SIGHUP, and automated initial OpenClaw gateway patching.
+- **Native SSH Provisioning and 90 GB RAM Threshold:** Replaced pure-Python
+  SSH clients with native OpenSSH subprocess calls supporting Tailscale
+  machine-identity none auth, added centralized cluster_status.py probes, and
+  introduced a 90 GB RAM threshold in orchestrate.py routing smaller nodes to
+  qwen-3-32b and high-capacity nodes to llama4-scout-q4:109b.
+
+### Fixed
+
+- **Tailscale Lifelines, SIGHUP Detach, and Gateway Patching:** Protected
+  headless bare-metal Tailscale (.metal) from container teardown, detached
+  Ollama from SSH SIGHUP via nohup with closed stdin, and automated initial
+  OpenClaw gateway patching with 600-second local cold-start timeouts.

@@ -1,6 +1,6 @@
 services:
   vllm-runner:
-    image: ${VLLM_IMAGE:-eugr/spark-vllm:latest}
+    image: ${VLLM_IMAGE:-eugr/spark-vllm:0.10.2}
     container_name: vllm-runner
     restart: unless-stopped
     network_mode: host
@@ -10,6 +10,19 @@ services:
     ulimits:
       memlock: -1
     entrypoint: ["/bin/bash", "-lc"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          if [ "$${VLLM_NODE_RANK:-0}" -gt 0 ] || [ "$${VLLM_HEADLESS_FLAG:-}" = "--headless" ]; then
+            grep -qa "vllm" /proc/1/cmdline;
+          else
+            curl -fsS "http://$${VLLM_API_HOST:-127.0.0.1}:$${VLLM_PORT:-8000}/health" >/dev/null;
+          fi
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
       HF_HOME: /root/.cache/huggingface

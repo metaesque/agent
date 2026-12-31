@@ -42,6 +42,8 @@ models::
 		fi; \
 	fi
 
+wait-healthy:: wait-api
+
 wait-api:
 	@$(LOAD_VLLM_ENV); \
 	RANK="$${VLLM_NODE_RANK:-0}"; \

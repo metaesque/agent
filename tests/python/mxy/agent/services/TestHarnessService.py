@@ -1,6 +1,8 @@
 """Unit tests for mxy.agent.services.HarnessService."""
 
+import ast
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -256,6 +258,53 @@ class TestHarnessService(unittest.TestCase):
             self.assertTrue(req_on["stream"])
             req_off = svc.resolveTaskRequest({"prompt": "Ping", "stream": False})
             self.assertFalse(req_off["stream"])
+
+    def test_resolveTaskRequest_nocwd(self) -> None:
+        """Anchor relative spec and prompt paths without consulting Path.cwd()."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, _state, sec_dir = self._scaffold(base)
+            cwd_dir = base / "stray_cwd"
+            cwd_dir.mkdir(parents=True)
+            (cwd_dir / "decoy_spec.json").write_text(
+                json.dumps({"provider": "agy", "prompt": "from-cwd"}),
+                encoding="utf-8",
+            )
+            (cwd_dir / "decoy_prompt.txt").write_text("from-cwd", encoding="utf-8")
+            (cwd_dir / "shared.txt").write_text("wrong-cwd-copy", encoding="utf-8")
+            (agent_root.parent / "shared.txt").write_text(
+                "right-projects-root-copy", encoding="utf-8"
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(cwd_dir)
+                with self.assertRaises(ValueError):
+                    svc.resolveTaskRequest({"spec_file": "decoy_spec.json"})
+                with self.assertRaises(ValueError):
+                    svc.resolveTaskRequest({"prompt_file": "decoy_prompt.txt"})
+                req = svc.resolveTaskRequest({"prompt_file": "shared.txt"})
+                self.assertEqual(req["prompt"], "right-projects-root-copy")
+            finally:
+                os.chdir(prev_cwd)
+
+    def test_flow_docstring(self) -> None:
+        """Confirm HarnessService module contains exactly one top docstring."""
+        src_path = (
+            PROJECT_ROOT
+            / "lib"
+            / "python"
+            / "mxy"
+            / "agent"
+            / "services"
+            / "HarnessService.py"
+        )
+        tree = ast.parse(src_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(tree.body), 2)
+        self.assertIsInstance(tree.body[0], ast.Expr)
+        self.assertNotIsInstance(tree.body[1], ast.Expr)
 
 
 if __name__ == "__main__":

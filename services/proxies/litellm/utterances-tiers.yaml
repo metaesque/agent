@@ -24,26 +24,26 @@ simple-model:
   - Write a regular expression to match an email address.
   - What is the boiling point of water at sea level?
   - Format this unformatted JSON string into a readable structure.
-  - What is the time difference between New York and Lisbon?
-  - List the standard polyhedral dice used in tabletop RPGs.
-  - What temperature does a cone 6 ceramic glaze fire to?
+  - What is the time difference between UTC and Eastern Standard Time?
+  - List the standard HTTP status code classes from 1xx to 5xx.
+  - What is the standard atmospheric pressure at sea level in pascals?
   - How many steps are in a typical 5K walk?
   - Convert 180 degrees Celsius to Fahrenheit.
   - Summarize this text in one sentence.
-  - What is the capital of New Zealand?
-  - Translate 'hello' into Portuguese.
+  - What is the capital of Switzerland?
+  - Translate 'good morning' into Spanish.
   - Who wrote the science fiction novel 'Neuromancer'?
   - What is considered a healthy resting heart rate?
-  - Extract the zip code from this address string.
+  - Extract the postal code from this address string.
   - Output the current Unix timestamp.
   - Capitalize the first letter of each word in this string.
   - What is the distance from the Earth to the Sun?
   - Identify the language of this text block.
-  - What is the standard VAT rate in Portugal?
-  - Define the philosophical term 'eudaimonia'.
-  - How do I say 'thank you' in Maori?
-  - Who is the editor of 'Supermen: Tales of the Posthuman Future'?
-  - What is the standard size limit for a carry-on bag?
+  - What is the standard port number for HTTPS traffic?
+  - Define the distributed systems term 'idempotency'.
+  - How do I format an ISO 8601 date string?
+  - Who authored the original RFC for the Transmission Control Protocol?
+  - What is the maximum payload size of a standard Ethernet frame?
 medium-model:
   - Summarize the plot of 'The Matrix' in three paragraphs.
   - Write a Python script to parse a CSV file and output JSON.
@@ -70,26 +70,26 @@ medium-model:
   - Describe the lifecycle hooks in a Vue.js application.
   - Explain what a JWT (JSON Web Token) is and how it is used.
   - Write a simple REST API in Express.js with a GET and POST endpoint.
-  - Create a 10-day travel itinerary for New Zealand's South Island.
-  - Write a Python class representing a Dungeons & Dragons character.
-  - Explain the difference between a ceramic kiln's oxidation and reduction atmospheres.
-  - Write a script to parse Apple Health XML data into a CSV format.
-  - Draft a commercial lease agreement termination letter.
-  - Compare the average cost of living between Albany, NY and Lisbon, Portugal.
+  - Create a 5-step incident response checklist for a production database outage.
+  - Write a Python class representing a thread-safe connection pool.
+  - Explain the difference between horizontal and vertical scaling in cloud infrastructure.
+  - Write a script to parse Apache access logs into a structured CSV report.
+  - Draft a vendor service-level agreement renewal notice.
+  - Compare the operational trade-offs between managed Kubernetes and bare-metal containers.
   - Explain the core execution loop of an autonomous AI agent.
-  - Write a Chrome extension content script to highlight specific keywords on a page.
-  - Design a weekly workout routine optimized for cardiovascular longevity.
-  - Write a Python script to track and calculate daily macronutrients.
-  - Explain the concept of 'accelerating change' in the context of technology history.
-  - Draft a business plan outline for a retail supply store expanding to offer classes.
-  - Write a SQL query to calculate month-over-month revenue retention for a local business.
+  - Write a browser content script to inspect and log DOM mutation timings.
+  - Design a weekly automated backup schedule with incremental snapshots and retention tiers.
+  - Write a Python script to aggregate and summarize daily API latency percentiles.
+  - Explain the concept of backpressure in asynchronous stream processing.
+  - Draft a technical RFC outline for migrating a monolith to an event-driven architecture.
+  - Write a SQL query to calculate month-over-month customer cohort retention.
   - Explain the fundamental differences between Proof of Work and Proof of Stake consensus.
   - Write a Docker Compose file for a basic Ollama and LiteLLM local proxy setup.
   - How do I set up a reverse proxy using Nginx to route traffic to multiple containers?
-  - Create a guide for setting up public workshops in a retail studio space.
+  - Create a runbook for onboarding new developers to a CI/CD pipeline.
   - Write a Python script using the LiteLLM library to proxy a standard OpenAI request.
   - Explain the architectural differences between an LLM runner and an AI proxy gateway.
-  - Describe the eudaimonic approach to psychological well-being and life evaluation.
+  - Describe the SRE error budget approach to balancing feature velocity and reliability.
 complex-model:
   - Design a microservices architecture for a high-traffic ticketing system.
   - Write a Rust program implementing a concurrent web scraper using asynchronous I/O.
@@ -119,23 +119,23 @@ complex-model:
   - Design a multi-agent framework where specialized agents review each other's Python code.
   - Architect a local Kubernetes cluster utilizing GPUs for running multiple LLM inference nodes.
   - Write a custom Python metaclass that automatically registers subclasses into a centralized factory.
-  - Analyze the commercial zoning regulations in Albany, NY for mixed-use retail and manufacturing space.
-  - Calculate the Challenge Rating of a custom D&D monster with legendary actions and lair actions.
-  - Design a quantified self data warehouse integrating wearable APIs, blood panels, and daily journal sentiment.
+  - Analyze the network segmentation requirements for isolating multi-tenant production workloads.
+  - Calculate the quorum fault tolerance of a 5-node Raft cluster under network partition.
+  - Design a time-series observability warehouse integrating host metrics, distributed traces, and structured logs.
   - Write a smart contract in Solidity for a decentralized autonomous organization governing a treasury.
-  - Analyze the thermal dynamics of a high-fire gas kiln and its impact on glaze crystallization.
-  - Design a Chrome extension architecture that uses a local AI proxy to summarize background tabs.
+  - Analyze the thermal throttling behavior of liquid-cooled GPU clusters under sustained tensor-parallel load.
+  - Design a browser extension architecture that communicates with a local companion daemon over loopback HTTP.
   - Implement a custom retrieval-augmented generation pipeline using Milvus and LangChain.
   - Design a failover topology for a multi-region API proxy handling millions of requests per minute.
   - Write a Python script that uses AST manipulation to dynamically rewrite object-oriented method calls.
-  - Analyze the long-term demographic and economic trends impacting digital nomad visas in Europe.
-  - Design an event-driven microservice architecture for managing retail inventory and class bookings.
-  - Evaluate the technological singularities proposed in posthuman science fiction literature.
+  - Analyze the long-term capacity planning trade-offs between reserved cloud instances and on-premises compute.
+  - Design an event-driven microservice architecture for managing distributed warehouse inventory and order fulfillment.
+  - Evaluate the scaling limits of synchronous gradient synchronization in distributed deep learning.
   - Implement a distributed consensus mechanism for a swarm of autonomous software testing agents.
-  - Design a real-time health telemetry dashboard using Grafana, Prometheus, and custom wearable data exporters.
+  - Design a real-time infrastructure telemetry dashboard using Grafana, VictoriaMetrics, and custom host exporters.
   - Write a script to automate the deployment of a dual-homed Docker swarm environment.
   - Analyze the tokenomics of a newly proposed layer-2 blockchain scaling solution.
-  - Design a dynamic pricing algorithm for studio memberships based on utilization and time-of-day.
+  - Design a dynamic load-shedding algorithm for API gateways based on queue depth and p99 latency.
 frontier-model:
   - Prove that the square root of 2 is irrational.
   - Solve the Monty Hall problem and provide a rigorous mathematical proof for why switching is optimal.
@@ -162,23 +162,23 @@ frontier-model:
   - Evaluate the societal impacts of universal basic income using distinct macroeconomic models.
   - Explain the concept of quantum entanglement and how it violates local realism.
   - Formulate a strategy to stabilize a complex, chaotic system using control theory methodologies.
-  - Evaluate the impact of the Singularity on secular humanist ethics and moral frameworks.
+  - Evaluate the formal verification guarantees of consensus protocols under Byzantine fault models.
   - Analyze a complex multi-agent system log to identify the root cause of an emergent cascading failure.
-  - Formulate a philosophical argument reconciling eudaimonic well-being with existential risk.
-  - Analyze the biological limits of human longevity based on current telomerase and senolytic research.
-  - Design a mathematically balanced combat encounter for five level 15 D&D characters facing a multi-stage boss.
-  - Evaluate the socioeconomic implications of accelerating technological change on independent small businesses.
+  - Formulate a formal risk framework balancing deployment velocity with safety invariants in autonomous systems.
+  - Analyze the physical limits of interconnect bandwidth and memory coherence in exascale compute fabrics.
+  - Design a mathematically optimal bin-packing scheduler for heterogeneous GPU workloads with memory affinity constraints.
+  - Evaluate the economic trade-offs of vertical integration versus modular supply chains in hardware infrastructure.
   - Debug a race condition in a custom multi-threading Python framework designed for agentic task execution.
-  - Analyze the epistemological limits of quantified self-tracking data in determining holistic health.
-  - Formulate a game-theoretic optimal strategy for negotiating commercial real estate leases in a downturn.
+  - Analyze the statistical limits of sampling-based distributed tracing for detecting tail-latency anomalies.
+  - Formulate a game-theoretic optimal bidding strategy for spot compute capacity auctions.
   - Evaluate the theoretical constraints of using LLMs to augment object-oriented design patterns.
   - Analyze the thermodynamic efficiency of operating local GPU clusters versus cloud inference for AI agents.
   - Formulate a comprehensive ethical framework for autonomous software agents making financial transactions.
   - Deduce the cause of a sporadic latency spike in a Dockerized environment using isolated network namespaces.
-  - Analyze the chemical interactions of transitional metals in ceramic glazes at cone 10 reduction.
-  - Evaluate the viability of stateless societies through the lens of early cyberpunk and posthuman literature.
+  - Analyze the electromagnetic interference and signal integrity constraints of 200GbE copper DAC interconnects.
+  - Evaluate the viability of decentralized identity protocols for zero-trust enterprise federation.
   - Formulate a mathematical model to optimize the scheduling of multi-agent workloads across heterogeneous hardware.
   - Analyze the logical consistency of aligning superintelligent AI with human values.
   - Evaluate the long-term viability of cryptographic proof-of-work in an energy-constrained future.
   - Deduce the failure mode of a complex smart contract that was exploited via a reentrancy attack.
-  - Analyze the psychological tension between hedonistic pursuits and long-term eudaimonic fulfillment.
+  - Analyze the architectural tension between strict serializability and low-latency geo-distributed availability.

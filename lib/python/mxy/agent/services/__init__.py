@@ -1,4 +1,4 @@
-"""Lazy one-class-per-file exports for mxy.agent.services."""
+"""Lazy one-class-per-file exports for mxy.agent.services (Gateway, LiteLLM, Harness, Probe)."""
 
 from mxy.core.workspace.PackageExports import PackageExports
 

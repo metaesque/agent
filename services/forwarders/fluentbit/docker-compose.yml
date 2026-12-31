@@ -11,6 +11,7 @@ services:
       - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - ${METACLAW_ROOT:-/home/operator/repo}:/metaclaw:ro
+      - ${AGENT_STATE_DIR:-/home/operator/state/agent}:/state/agent:ro
     networks:
       - shared-network
 

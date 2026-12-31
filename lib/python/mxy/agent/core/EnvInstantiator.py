@@ -30,6 +30,7 @@ class EnvInstantiator:
         "data",
         "data/grafana/provisioning/custom",
     )
+    POISONED_VALUES: frozenset[str] = frozenset({"TEARDOWN_DUMMY_VALUE"})
 
     def __init__(
         self,
@@ -123,41 +124,41 @@ class EnvInstantiator:
         env_vars: Dict[str, Any],
         skip_prompt: bool,
     ) -> str:
-        """Resolve one template variable from cache, dummy teardown, or prompt."""
+        """Resolve one template variable from cache, auto-default, or prompt."""
         cached = env_vars.get(var_name, "")
         if self._isDriftedParentValue(var_name, identifier, cached):
             env_vars[var_name] = computed_val
             cached = computed_val
 
-        if var_name in env_vars and not str(cached).startswith("change_me_to_"):
-            return str(cached)
+        cached_str = str(cached)
+        if cached_str in self.POISONED_VALUES:
+            env_vars.pop(var_name, None)
+            cached_str = ""
+
+        if var_name in env_vars and not cached_str.startswith("change_me_to_"):
+            return cached_str
 
         if skip_prompt:
-            if computed_val:
-                val = computed_val
-            elif "PORT" in var_name:
-                val = "8080"
-            elif "VERSION" in var_name:
-                val = "latest"
-            else:
-                val = "TEARDOWN_DUMMY_VALUE"
-        else:
-            if computed_val:
-                suffix = f" [{computed_val}]"
-            elif identifier and identifier != var_name:
-                suffix = f" (empty default; {identifier})"
-            else:
-                suffix = " (empty default)"
-            try:
-                typed = self._input_fn(
-                    f"Enter value for {var_name}{suffix}: "
-                ).strip()
-            except EOFError:
-                typed = ""
-            val = typed if typed else computed_val
+            val = computed_val
+            if val:
+                env_vars[var_name] = val
+            return val
 
+        if computed_val:
+            suffix = f" [{computed_val}]"
+        elif identifier and identifier != var_name:
+            suffix = f" (empty default; {identifier})"
+        else:
+            suffix = " (empty default)"
+        try:
+            typed = self._input_fn(
+                f"Enter value for {var_name}{suffix}: "
+            ).strip()
+        except EOFError:
+            typed = ""
+        val = typed if typed else computed_val
         env_vars[var_name] = val
-        if var_name == "METACLAW_CONFIG" and val and not skip_prompt:
+        if var_name == "METACLAW_CONFIG" and val:
             cfg_path = Path(val).expanduser()
             if not cfg_path.exists():
                 for sub in self.CONFIG_SUBDIRS:
@@ -254,7 +255,7 @@ class EnvInstantiator:
         if leg_env != env_path:
             leg_env.unlink(missing_ok=True)
             leg_tmp.unlink(missing_ok=True)
-        if not skip_prompt and env_vars != before_vars:
+        if env_vars != before_vars:
             self.secret_store.saveScope(
                 resolved_dir,
                 env_vars,

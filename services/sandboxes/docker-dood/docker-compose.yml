@@ -4,20 +4,16 @@ services:
     image: python:3.11-slim
     container_name: docker-dood-sandbox
     restart: unless-stopped
+    network_mode: none
+    user: "1000:1000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
     volumes:
-      - ${METACLAW_WORKSPACE:?FATAL Error - METACLAW_WORKSPACE is empty.}:/workspace
-    command: >
-      /bin/sh -c "
-      if [ -f /workspace/src/requirements.txt ]; then
-        echo 'Installing workspace dependencies...';
-        pip install --no-cache-dir -r /workspace/src/requirements.txt;
-      fi &&
-      tail -f /dev/null
-      "
-    networks:
-      - openclaw-net
-
-networks:
-  openclaw-net:
-    name: ${NETWORK_NAME:-openclaw-network}
-    external: true
+      - ${AGENT_SCRATCH_DIR:?FATAL Error - AGENT_SCRATCH_DIR is empty.}:/scratch:rw
+    working_dir: /scratch
+    command: ["tail", "-f", "/dev/null"]

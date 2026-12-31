@@ -1,7 +1,5 @@
 """Agent-level execution harness service resolving farm endpoints and secrets."""
 
-"""Agent-level execution harness service resolving farm endpoints and secrets."""
-
 import json
 import os
 from pathlib import Path
@@ -200,11 +198,12 @@ class HarnessService:
     def _resolveInputFile(
         self, raw_path: str, base_dir: Optional[Path] = None
     ) -> Path:
-        """Resolve an input spec or prompt file across CWD, base_dir, and root."""
+        """Resolve an absolute or anchored spec/prompt file without CWD fallback."""
         cand = Path(raw_path).expanduser()
-        if cand.is_file():
-            return cand.resolve()
-        if not cand.is_absolute():
+        if cand.is_absolute():
+            if cand.is_file():
+                return cand.resolve()
+        else:
             if base_dir is not None and (base_dir / cand).is_file():
                 return (base_dir / cand).resolve()
             if (self.projects_root / cand).is_file():

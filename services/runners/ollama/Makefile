@@ -58,9 +58,9 @@ down::
 		fi; \
 	done
 	@PORT_VAL="$${OLLAMA_PORT:-11434}"; \
-	ORPHAN=$$(lsof -t -i TCP:$$PORT_VAL 2>/dev/null || true); \
+	ORPHAN=$$(lsof -t -i TCP:$$PORT_VAL -sTCP:LISTEN 2>/dev/null || true); \
 	if [ -n "$$ORPHAN" ]; then \
-		echo "Force killing orphaned process on port $$PORT_VAL (PID: $$ORPHAN)..."; \
+		echo "Force killing orphaned listener on port $$PORT_VAL (PID: $$ORPHAN)..."; \
 		kill -9 $$ORPHAN 2>/dev/null || true; \
 	fi
 

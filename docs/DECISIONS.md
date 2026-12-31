@@ -271,3 +271,55 @@ options were not chosen.
   Superseded because paramiko and fabric reject Tailscale SSH machine-identity
   none authentication responses as errors, while full-file newcode.py rewrites
   and tracked MANIFEST.files lists caused attention-drift risk and merge churn.
+
+## ADR 12: Containerization Trade-Offs, Semantic-Router Env Quirk, and Quota Defense
+
+- **Decision:** Run stateful control/archive services in pinned Docker
+  containers with explicit healthchecks while keeping latency-sensitive local
+  Ollama runners and host Tailscale lifelines bare-metal; mirror
+  GEMINI_API_KEY=${GEMINI_API_KEY_EMBEDDING} in LiteLLM proxy environments; and
+  aggressively gate frontier cloud calls behind local Judge and Dual-Spark
+  vLLM tiers.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Containerizing Every Runner and Lifeline Daemon:** Rejected due to six
+  documented Docker penalties: (1) macOS/Windows utility-VM filesystem I/O
+  latency on large model reads, (2) fragile GPU/USB/serial pass-through for
+  APU Vulkan drivers, (3) Docker bridge NAT latency and multicast friction,
+  (4) stateful volume persistence indirection, (5) root daemon and socket
+  privilege escalation vectors, and (6) debugging/profiling friction inside
+  restricted containers.
+- **Relying Only on GEMINI_API_KEY_EMBEDDING for LiteLLM Auto Router:**
+  Rejected because aurelio-labs semantic-router (encoders/litellm.py) reads
+  GEMINI_API_KEY directly regardless of per-model LiteLLM config keys, causing
+  startup crashes unless GEMINI_API_KEY mirrors GEMINI_API_KEY_EMBEDDING.
+- **Unthrottled Frontier Cloud Subscriptions as Primary Agent Compute:**
+  Rejected following the May 17, 2026 Google Gemini rolling 5-hour and weekly
+  compute-unit quota change (Plus 2x, Pro 4x, Ultra 5-20x standard), where a
+  single Gemini 3.1 Pro + Deep Research + Extended Thinking prompt consumed 84%
+  of the 5-hour window and one follow-up turn hit 99%. Local tiered inference
+  insulates autonomous agent loops from rolling web/API quota exhaustion.
+
+## ADR 13: /32 NFS Isolation, Fail-Closed Kasa Telemetry, and State-Routed Docs
+
+- **Decision:** Scope ClawDisk NFS exports strictly to explicit shared
+  subdirectories and /mnt/cluster/ext/ mounts for /32 peer IPs from
+  profile.json with hard,noatime,timeo=150,retrans=3 AutoFS mounts and zero
+  recursive chmod 0777 or chown -R; fail closed to False in
+  KasaTelemetry.isControlPlane() when profile.json is absent; and route
+  DocCompiler.compileCatalog outputs and ServiceCatalog.backupFile .versions/
+  archives into METACLAW_PARENT/state/agent/.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Exporting /home/metaclaw to Broad 100.64.0.0/10 Subnets With Soft Mounts:**
+  Superseded because exporting the full home directory exposed ~/.ssh and
+  ~/.config/mxy/agent/secrets/ to every host on the CGNAT range, recursive
+  chmod 0777 destroyed filesystem permissions, and soft NFS mounts risked
+  silent data corruption under transient network stalls.
+- **Fail-Open Control-Plane Detection and In-Repo Generated Catalog Docs:**
+  Superseded because returning True when profile.json was missing caused
+  compute nodes to double-poll Kasa power strips and duplicate Grafana series,
+  while writing PLANES/TIERS/SERVICES.md and .versions/ into the Git worktree
+  created perpetual dirty-tree drift.

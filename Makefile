@@ -30,9 +30,9 @@ CONFIG_FILES_LIST := $(AGENT_STATE_DIR)/CONFIG.files
 MANIFEST_FILES_LIST := $(AGENT_STATE_DIR)/MANIFEST.files
 
 PASSIVE_MAKE_GOALS := help test index bundle bundle-dl bundle-tests scan \
-	build version-check release-preflight clean clean-temp status pull \
-	pullcfg todo install-docker tst no_default zip txt core cw wksp \
-	wksplist cfg models logs verify-shutdown verify-halt
+	build version-check release-preflight clean clean-temp status \
+	status-local pull pullcfg todo install-docker tst no_default zip txt \
+	core cw wksp wksplist cfg models logs verify-shutdown verify-halt
 ACTIVE_ENV_GOALS := $(filter-out $(PASSIVE_MAKE_GOALS),$(MAKECMDGOALS))
 
 ifneq ($(strip $(ACTIVE_ENV_GOALS)),)
@@ -210,7 +210,7 @@ apply: symlinks ## Reconcile running services and storage mesh on the local node
 			TARGET=$$(readlink "$$dir"); REAL_DIR="services/$$TARGET"; \
 			if [ -f "$$REAL_DIR/Makefile" ]; then \
 				echo "[Root] Evaluating state in $$REAL_DIR..."; \
-				$(MAKE) --no-print-directory -C $$REAL_DIR apply || true; \
+				$(MAKE) --no-print-directory -C $$REAL_DIR apply; \
 			fi; \
 		fi; \
 	done
@@ -338,9 +338,9 @@ wizard-run: bootstrap docs
 					if [ "$(INTERACTIVE)" = "1" ] && [ -f "$(AGENT_STATE_DIR)/$$REAL_DIR/index.html" ]; then \
 						$(PYTHON_BIN) ./bin/browser.py "file://$(AGENT_STATE_DIR)/$$REAL_DIR/index.html#diagnostic-checks"; \
 					fi; \
-					$(MAKE) --no-print-directory -C $$REAL_DIR apply || true; \
-					$(MAKE) --no-print-directory -C $$REAL_DIR wait-healthy || true; \
-					$(MAKE) --no-print-directory -C $$REAL_DIR check-status || true; \
+					$(MAKE) --no-print-directory -C $$REAL_DIR apply; \
+					$(MAKE) --no-print-directory -C $$REAL_DIR wait-healthy; \
+					$(MAKE) --no-print-directory -C $$REAL_DIR check-status; \
 					if [ "$(INTERACTIVE)" = "1" ] && [ -f "$(AGENT_STATE_DIR)/$$REAL_DIR/index.html" ]; then \
 						printf "Verify diagnostics for $$REAL_DIR. Proceed? [Y/n] "; \
 						read answer < /dev/tty; \
@@ -349,7 +349,7 @@ wizard-run: bootstrap docs
 						fi; \
 					fi; \
 				else \
-					$(MAKE) --no-print-directory -C $$REAL_DIR apply || true; \
+					$(MAKE) --no-print-directory -C $$REAL_DIR apply; \
 				fi; \
 			fi; \
 		fi; \

@@ -1,12 +1,17 @@
 """Provider-agnostic operational status and log probe for cluster services."""
 
+"""Provider-agnostic operational status and log probe for cluster services."""
+
 from collections import deque
+import json
 import os
 from pathlib import Path
 import subprocess
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from mxy.agent import core  # HostPaths
+
+ProbeRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 ProbeRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
@@ -95,18 +100,32 @@ class ServiceProbe:
         )
 
     def _resolveProviderDir(self) -> Path:
-        """Resolve provider directory via active singular symlink or plural path."""
-        sym_dir = self.agent_root / "services" / self.service_uid
-        if sym_dir.is_symlink() or sym_dir.is_dir():
+        """Resolve provider directory via active symlink or .service.json uids."""
+        services_dir = self.agent_root / "services"
+        sym_dir = services_dir / self.service_uid
+        if sym_dir.is_symlink():
             resolved = sym_dir.resolve()
             if resolved.is_dir():
                 return resolved
-        return (
-            self.agent_root
-            / "services"
-            / f"{self.service_uid}s"
-            / self.provider_uid
-        )
+        if services_dir.is_dir():
+            for folder in sorted(services_dir.iterdir()):
+                if not folder.is_dir() or folder.is_symlink():
+                    continue
+                svc_json = folder / ".service.json"
+                if not svc_json.is_file():
+                    continue
+                try:
+                    data = json.loads(svc_json.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if (
+                    isinstance(data, dict)
+                    and str(data.get("uid") or "").strip().lower()
+                    == self.service_uid
+                ):
+                    plural_dir = str(data.get("uids") or folder.name).strip()
+                    return services_dir / plural_dir / self.provider_uid
+        return services_dir / f"{self.service_uid}s" / self.provider_uid
 
     def resolveLogPath(self) -> Path:
         """Return bare-metal log path under state/agent with legacy fallback."""

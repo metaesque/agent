@@ -1,57 +1,53 @@
 # Feature Kasa: Technical Implementation
 
-## Stateless Architecture
+## Stateless Telegraf Collector Architecture
 
-The feature has completely transitioned away from maintaining local SQLite
-database state. It now functions as a stateless, single-execution python
-script designed to be consumed by the Telegraf daemon via the `inputs.exec`
-plugin.
+Feature Kasa operates without local SQLite database state. The thin CLI
+entrypoint agent/features/kasa/bin/power_kasa.py delegates execution to
+mxy.agent.hardware.KasaTelemetry, invoked periodically by Telegraf via the
+inputs.exec plugin.
 
-## Kasa Power Strip Plug-to-Device Mapping
+## Control-Plane Gate and HardwareRegistry Mapping
 
-The mapping between physical Kasa HS300 power strip sockets and target compute
-node aliases (`control`, `compute`, `spark1`, `spark2`) is stored directly
-inside the **TP-Link Kasa HS300 hardware firmware itself** via plug socket
-aliases.
+KasaTelemetry.isControlPlane() resolves cluster profile.json from evacuated
+state/agent storage (or /hostfs inside Telegraf) and fails closed to False when
+profile.json is absent or unreadable. Only the active control-plane node polls
+Kasa HS300 power strips.
 
-When `features/kasa/bin/power_kasa.py` executes, it polls the live Kasa power
-strip over the local network via `python-kasa`. It reads each plug's
-`child.alias` directly from the hardware and emits it as the `device` tag in
-Influx Line Protocol (e.g., `kasa_power,device=spark1 watts=42.1`).
+Outlet-to-node mappings are read from HardwareRegistry JSON records under
+METACLAW_CONFIG/data/hardware/power/*.json rather than strip firmware aliases.
+Each discovered strip MAC address is normalized and matched against its plugs
+dictionary, emitting device=empty for unmapped sockets.
 
-To view or update socket aliases:
-1. Use the official TP-Link Kasa mobile application.
-2. Or update aliases directly via the CLI: `kasa --host <HS300_IP> --plug "Plug 1" alias "control"`
+## Execution Flow
 
-## Script Execution (`power_kasa.py`)
+When power_kasa.py runs on the control plane, KasaTelemetry.exportMetrics()
+executes the following steps:
 
-The `power_kasa.py` script no longer utilizes a complex `argparse` CLI. Upon
-execution, it performs the following linear steps:
+1. Verify control-plane membership via isControlPlane(), exiting silently when
+   False.
+2. Load raw hardware records via HardwareRegistry and emit host_metadata
+   active=1i lines for purchased compute nodes.
+3. Discover HS300 strips using Linux ARP table lookups, configured static IPs,
+   UDP broadcast discovery, and a bounded /24 unicast fallback sweep.
+4. Poll each strip energy module for watts, volts, and amps per outlet and
+   write Influx Line Protocol (kasa_power,device=UID) to stdout.
 
-1.  Reads the static device mappings from socket aliases
-2.  Utilizes the `psutil` library to extract current Host CPU %, Memory %,
-    and CPU core temperatures.
-3.  Utilizes the `python-kasa` library to broadcast a UDP discovery packet
-    across the local LAN, finding all active HS300 power strips.
-4.  Queries the internal energy modules of the discovered strips to acquire
-    real-time wattage, voltage, and amperage per plug.
-5.  Outputs the combined Host and Kasa metrics to `stdout` strictly formatted
-    in **Influx Line Protocol**.
+## Observability and VictoriaMetrics Alerting
 
-## Observability Definitions
-
-*   **Grafana Dashboard:** The visual representation of the metrics is defined
-    as a V2 JSON model in `assets/visualizers/grafana/dashboards/kasa/dashboard.json`. It provides immediate
-    time-series graphs for power draw (Watts) per device and Host CPU
-    temperatures.
-*   **VictoriaMetrics Alerts:** Anomaly detection thresholds (e.g., Circuit
-    loads exceeding 1500W, CPU thermals exceeding 85°C) are defined using
-    PromQL inside `data/alerts.yaml` for ingestion by the `vmalert` daemon.
+- **Grafana Dashboard:** Time-series wattage and thermal views are defined in
+  assets/visualizers/grafana/dashboards/kasa/dashboard.json.
+- **VictoriaMetrics Watchdog:** agent/features/kasa/bin/kasa_alert.sh loads
+  evacuated state/agent dotenv files and queries VictoriaMetrics at
+  /api/v1/query for max(timestamp(kasa_power_watts)), posting a webhook alert
+  when telemetry goes stale beyond KASA_ALERT_STALE_SEC (default 120 seconds).
+- **VictoriaMetrics Alert Rules:** Threshold rules in data/alerts.yaml are
+  evaluated by vmalert against VictoriaMetrics metrics.
 
 ## Testing Architecture
 
-The feature maintains `test_power_kasa.py` which strictly enforces test
-coverage for the refactored stateless functions. Standard `unittest.mock`
-patching is heavily utilized to isolate the `psutil` hardware queries and
-the asynchronous `kasa.Discover` network calls.
-
+Unit tests live at agent/tests/python/mxy/agent/hardware/TestKasaTelemetry.py
+with 1:1 parity against mxy.agent.hardware.KasaTelemetry. Tests inject offline
+HardwareRegistry directories, synthetic ARP tables, and async Kasa discovery
+doubles to verify fail-closed control-plane gating and Influx formatting inside
+Seatbelt jails.

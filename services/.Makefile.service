@@ -40,7 +40,7 @@ RELDB_ENV_FILE := $(AGENT_STATE_DIR)/services/$(RELDB_TARGET)/.env
 PROXY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(PROXY_TARGET)/.env
 GATEWAY_ENV_FILE := $(AGENT_STATE_DIR)/services/$(GATEWAY_TARGET)/.env
 
-PASSIVE_SERVICE_GOALS := down pre-down post-down clean-state clobber-data status logs models check-logs
+PASSIVE_SERVICE_GOALS := help down pre-down post-down clean-state clobber-data status logs models check-logs check-status post-check-status wait-healthy verify_service docs
 
 -include $(AGENT_STATE_DIR)/.env
 -include $(AGENT_STATE_DIR)/.env.cluster

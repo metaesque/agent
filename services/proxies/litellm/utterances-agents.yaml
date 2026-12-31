@@ -23,8 +23,8 @@ finance_risk:
 - financial investment thesis stress testing, portfolio structural tail risk, market
   drawdown analysis, devil's advocate
 finance_tax:
-- Canadian cross-border tax strategy, capital gains calculations, RRSP TFSA asset
-  location, dividend withholding tax
+- corporate tax strategy, capital gains calculations, tax-advantaged account
+  allocation, international dividend withholding tax
 generalist:
 - miscellaneous unstructured prompts, casual conversational banter, general trivia,
   ad-hoc basic questions, undefined catch-all workflows
@@ -68,11 +68,13 @@ media_audio:
 - offline audio rendering, speech synthesis generation, generative voice cloning,
   generative sound design
 media_audiox:
-- NSFW audio generation, explicit sound effects, uncensored foley, moans
+- experimental audio synthesis, stylized sound design, custom foley generation,
+  atmospheric soundscapes
 media_image:
-- safe for work image generation, SFW graphics, diagram creation, ui/ux mockups
+- commercial image generation, technical diagrams, architecture charts, ui/ux mockups
 media_imagex:
-- NSFW image generation, explicit art, uncensored graphics, anatomical styling
+- stylized concept art generation, high-contrast visual rendering, experimental
+  illustration, custom aesthetic styling
 media_lead:
 - media production consultation, multimodal creative strategy, conversational asset
   generation expert, high-level media pipeline planning
@@ -83,16 +85,17 @@ media_producer:
 - multimodal generative asset rendering, offline media production coordination, pixel
   synthesis, audio rendering pipeline
 media_text:
-- safe for work creative writing, scriptwriting, copywriting, narrative design, story
-  generation
+- technical writing, documentation drafting, copywriting, narrative design, editorial
+  review
 media_textx:
-- NSFW creative writing, explicit erotica, dark fiction, uncensored prose, roleplay
-  generation
+- speculative fiction writing, dramatic narrative prose, genre storytelling, dialogue
+  drafting, interactive scenario scripting
 media_video:
 - offline video rendering, generative temporal synthesis, pixel animation pipeline,
   motion graphics generation
 media_videox:
-- NSFW video generation, explicit animation, uncensored temporal motion
+- stylized motion synthesis, experimental visual animation, high-frame-rate sequence
+  rendering
 research_concierge:
 - physical world travel logistics, international visa requirements, global flight
   routing, hardware shipping sourcing
@@ -112,29 +115,29 @@ research_scout:
 - raw OSINT intelligence gathering, general search engine crawling, unstructured web
   HTML extraction, bypassing SEO spam
 self_archivist:
-- personal digital exhaust, quantified-self historical logs, introspective biometric
-  telemetry retrieval, personal data vault
+- historical activity logs, personal knowledge indexing, structured archive retrieval,
+  local data vault
 self_council:
-- introspective philosophical synthesis, personal psychological consensus, secular
-  humanist self-reflection, internal behavioral debate
+- decision framework synthesis, multi-perspective analysis, structured reflection,
+  strategic trade-off evaluation
 self_integrator:
-- personal behavioral scripting, introspective habit formation, psychological routine
-  translation, personal calendar blocking
+- workflow automation scripting, routine scheduling, task habit formation, calendar
+  time blocking
 self_lead:
-- personal psychological consultation, conversational self-reflection expert, introspective
-  strategy, high-level behavioral planning
+- productivity consultation, structured planning advisor, goal alignment strategy,
+  high-level personal workflow design
 self_mirror:
-- introspective cognitive friction, personal logical fallacies, psychological self-deception,
-  socratic self-reflection
+- cognitive bias auditing, logical fallacy detection, decision review, socratic
+  self-critique
 self_orchestrator:
-- personal psychological orchestration, introspective self-modeling, behavioral delegation,
-  internal identity maintenance
+- personal productivity orchestration, goal modeling, task delegation, priority
+  alignment
 self_simulator:
-- personal behavioral mirroring, psychological ego defense prediction, introspective
-  digital twin, personal reflex simulation
+- scenario modeling, decision outcome simulation, behavioral pattern forecasting,
+  contingency rehearsal
 self_sociologist:
-- personal relational topology, psychological social graph, introspective interpersonal
-  network analysis, metamour mapping
+- organizational network topology, stakeholder relationship mapping, team communication
+  analysis, collaboration graph
 social_bluesky:
 - bluesky, bsky, AT protocol, short-form text, custom feeds
 social_discord:

@@ -6,6 +6,7 @@ import re
 import textwrap
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from mxy.agent import core  # HostPaths
 from mxy.core import platform  # AtomicUtf8Io
 
 from .ServiceCatalog import ServiceCatalog
@@ -358,9 +359,9 @@ class DocCompiler:
         return "\n".join(p_lines)
 
     def _writeServiceDocs(
-        self, services: Mapping[str, Any], quiet: bool
+        self, services: Mapping[str, Any], quiet: bool, state_dir: Path
     ) -> List[Path]:
-        """Write index.md files for every service category and provider leaf."""
+        """Write service and provider index.md files under state/agent/."""
         written: List[Path] = []
         for svc in services.values():
             if not isinstance(svc, Mapping):
@@ -379,32 +380,35 @@ class DocCompiler:
                     else "\n"
                 )
                 prov_md = self._renderProviderMd(svc, str(p_uid), provider)
-                prov_rel = Path("services") / uids / str(p_uid) / "index.md"
+                prov_dest = state_dir / "services" / uids / str(p_uid) / "index.md"
                 written.append(
                     self.catalog.saveFile(
-                        prov_rel, prov_md, backup=False, quiet=quiet
+                        prov_dest, prov_md, backup=False, quiet=quiet
                     )
                 )
-            svc_rel = Path("services") / uids / "index.md"
+            svc_dest = state_dir / "services" / uids / "index.md"
             written.append(
                 self.catalog.saveFile(
-                    svc_rel, "\n".join(svc_lines), backup=False, quiet=quiet
+                    svc_dest, "\n".join(svc_lines), backup=False, quiet=quiet
                 )
             )
         return written
 
     def compileCatalog(self, quiet: bool = False) -> List[Path]:
-        """Generate legacy PLANES, TIERS, SERVICES, and provider index files."""
+        """Generate PLANES, TIERS, SERVICES, and index files in state/agent/."""
         struct = self.catalog.loadStructure()
         planes = struct.get("planes") or {}
         tiers = struct.get("tiers") or {}
         services = struct.get("services") or {}
+        state_dir = core.HostPaths.resolveAgentStateDir(
+            self.catalog.rootDir(), environ=self.catalog.environ
+        )
         written: List[Path] = []
 
         if isinstance(planes, Mapping) and planes:
             written.append(
                 self.catalog.saveFile(
-                    "docs/legacy/PLANES.md",
+                    state_dir / "docs" / "PLANES.md",
                     self._buildPlanesMd(planes),
                     backup=False,
                     quiet=quiet,
@@ -413,7 +417,7 @@ class DocCompiler:
         if isinstance(tiers, Mapping) and tiers:
             written.append(
                 self.catalog.saveFile(
-                    "docs/legacy/TIERS.md",
+                    state_dir / "docs" / "TIERS.md",
                     self._buildTiersMd(tiers),
                     backup=False,
                     quiet=quiet,
@@ -422,11 +426,13 @@ class DocCompiler:
         if isinstance(services, Mapping):
             written.append(
                 self.catalog.saveFile(
-                    "docs/legacy/SERVICES.md",
+                    state_dir / "docs" / "SERVICES.md",
                     self._buildServicesMd(services),
                     backup=False,
                     quiet=quiet,
                 )
             )
-            written.extend(self._writeServiceDocs(services, quiet=quiet))
+            written.extend(
+                self._writeServiceDocs(services, quiet=quiet, state_dir=state_dir)
+            )
         return written

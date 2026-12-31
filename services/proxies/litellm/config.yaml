@@ -85,6 +85,8 @@ model_list:
       model: "os.environ/FRONTIER_MODEL_ID"
       api_base: "os.environ/FRONTIER_MODEL_API_BASE"
       api_key: "os.environ/FRONTIER_MODEL_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
       request_timeout: 600
     model_info:
       supports_function_calling: true
@@ -94,15 +96,19 @@ model_list:
     litellm_params:
       model: gemini/gemini-embedding-001
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
 
   # --------------------------------------------------------------------------
-  # FALLBACK CHAIN (Distinct Gemini API tiers against local runner downtime)
+  # FALLBACK CHAIN (Distinct Gemini API tiers with 30d cloud budget guards)
   # --------------------------------------------------------------------------
 
   - model_name: simple-model-fallback
     litellm_params:
       model: gemini/gemini-3.1-flash-lite-preview
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
     model_info:
       supports_function_calling: true
 
@@ -110,6 +116,8 @@ model_list:
     litellm_params:
       model: gemini/gemini-3-flash-preview
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
     model_info:
       supports_function_calling: true
 
@@ -117,6 +125,8 @@ model_list:
     litellm_params:
       model: gemini/gemini-2.5-pro
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
     model_info:
       supports_function_calling: true
 
@@ -124,22 +134,28 @@ model_list:
     litellm_params:
       model: gemini/gemini-3.1-pro-preview
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
     model_info:
       supports_function_calling: true
 
   # --------------------------------------------------------------------------
-  # ROUTER BINDINGS & LOCAL CONTROL-PLANE JUDGE
+  # ROUTER BINDINGS & LOCAL CONTROL-PLANE JUDGE ($0.00 uncapped local tiers)
   # --------------------------------------------------------------------------
 
   - model_name: semantic-router
     litellm_params:
       model: gemini/gemini-embedding-001
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
 
   - model_name: complexity-router
     litellm_params:
       model: gemini/gemini-3.1-flash-lite-preview
       api_key: "os.environ/GEMINI_API_KEY"
+      max_budget: 10.0
+      budget_duration: "30d"
 
   - model_name: judge-model
     litellm_params:
@@ -179,5 +195,4 @@ router_settings:
     - {"frontier-model": ["frontier-model-fallback"]}
 
 general_settings:
-  max_budget: 10
-  disable_on_budget_exceeded: true
+  master_key: "os.environ/ACTIVE_PROXY_KEY"

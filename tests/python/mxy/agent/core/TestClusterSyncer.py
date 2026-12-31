@@ -119,13 +119,15 @@ class TestClusterSyncer(unittest.TestCase):
             self.assertEqual(loaded["nodes"][0]["hostname"], "control")
 
     def test_buildGitProbeCmd(self) -> None:
-        """Use --untracked-files=no for dirty check and separate ?? counter."""
+        """Use --untracked-files=no without utterances git checkout hack."""
         cmd = core.ClusterSyncer.buildGitProbeCmd(
             "agent", 'REPO_DIR="/tmp/agent"', mode="pull", force_hard=False
         )
         self.assertTrue("--untracked-files=no" in cmd)
         self.assertTrue("grep '^?? '" in cmd)
         self.assertTrue("git pull --ff-only" in cmd)
+        self.assertFalse("utterances-agents.yaml" in cmd)
+        self.assertFalse("git checkout --" in cmd)
 
     def test_parseProbeOutput_clean(self) -> None:
         """Parse structured MXY_SYNC stdout lines ignoring unrelated log noise."""
@@ -203,8 +205,41 @@ class TestClusterSyncer(unittest.TestCase):
         states = [r["state"] for r in parity["rows"] if r["repo"] == "agent"]
         self.assertEqual(states, ["SHA_SKEW", "SHA_SKEW"])
 
+    def test_checkShaParity_siblings(self) -> None:
+        """Enforce SHA parity on present sibling repos while skipping absent ones."""
+        sha_t1 = "1111111111111111111111111111111111111111"
+        sha_t2 = "2222222222222222222222222222222222222222"
+        ctl_lines = self._syncLines(
+            f"MXY_SYNC|workspace|main|{SHA_WS}|{SHA_WS}|0|0|ok"
+        ) + f"MXY_SYNC|tasks|main|{sha_t1}|{sha_t1}|0|0|ok\nMXY_SYNC|mail|main|{sha_t1}|{sha_t1}|0|0|ok\n"
+        cmp_lines = self._syncLines(
+            "MXY_SYNC|workspace|ABSENT|-|-|0|0|absent"
+        ) + f"MXY_SYNC|tasks|main|{sha_t2}|{sha_t2}|0|0|ok\nMXY_SYNC|mail|ABSENT|-|-|0|0|absent\n"
+        node_results = [
+            {
+                "node": "control",
+                "ssh_ok": True,
+                "rsync_ok": True,
+                "records": core.ClusterSyncer.parseProbeOutput("control", ctl_lines),
+            },
+            {
+                "node": "compute",
+                "ssh_ok": True,
+                "rsync_ok": True,
+                "records": core.ClusterSyncer.parseProbeOutput("compute", cmp_lines),
+            },
+        ]
+        parity = core.ClusterSyncer.checkShaParity(
+            node_results,
+            mode="status",
+            repo_order=["workspace", "metaxy", "tasks", "mail", "agent"],
+        )
+        self.assertFalse(parity["ok"])
+        self.assertEqual(parity["skewed_repos"], ["tasks"])
+        self.assertEqual(parity["canonical_shas"]["mail"], "1111111")
+
     def test_syncCluster_untracked(self) -> None:
-        """Succeed with hygiene warning when untracked files exist but SHAs match."""
+        """Succeed with hygiene warning and accept-new SSH when SHAs match."""
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             agent_root, prof_path = self._scaffoldCluster(base)
@@ -242,6 +277,13 @@ class TestClusterSyncer(unittest.TestCase):
             res = syncer.syncCluster(profile_path=prof_path)
             self.assertTrue(res["ok"])
             self.assertEqual(len(calls), 3)
+            ssh_call = next(c for c in calls if c[0] == "ssh")
+            rsync_call = next(c for c in calls if c[0] == "rsync")
+            self.assertTrue("StrictHostKeyChecking=accept-new" in ssh_call)
+            self.assertFalse("StrictHostKeyChecking=no" in ssh_call)
+            self.assertTrue(
+                "StrictHostKeyChecking=accept-new" in " ".join(rsync_call)
+            )
             rendered = buf.getvalue()
             self.assertTrue("UPD (untrk:2)" in rendered)
             self.assertTrue("[OK] Cluster SHA parity verified" in rendered)

@@ -44,6 +44,23 @@ def getRequiredSshKey() -> str:
     return str(key_path)
 
 
+def buildSshCmd(
+    ssh_key: str, ssh_user: str, ip_addr: str, remote_sh: str
+) -> list[str]:
+    """Build interactive OpenSSH argv with accept-new host key verification."""
+    return [
+        "ssh",
+        "-i",
+        ssh_key,
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "LogLevel=ERROR",
+        "-t",
+        f"{ssh_user}@{ip_addr}",
+        remote_sh,
+    ]
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run make wizard-batch locally and over SSH across profile.json nodes."""
     args = buildParser().parse_args(argv)
@@ -86,27 +103,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 sys.stderr.write(f"FATAL: Local wizard-batch failed on {hostname}.\n")
                 return 1
         else:
-            ip_addr = (node.get("hardware") or {}).get("ip_address")
-            ssh_user = node.get("ssh_user") or default_user
+            ip_addr = str((node.get("hardware") or {}).get("ip_address") or "")
+            ssh_user = str(node.get("ssh_user") or default_user)
             remote_sh = (
                 "if [ -f ~/workspace/src/projects/agent/Makefile ]; then "
                 "cd ~/workspace/src/projects/agent; else cd ~/repo; fi && "
                 "make wizard-batch"
             )
-            ssh_cmd = [
-                "ssh",
-                "-i",
-                ssh_key,
-                "-o",
-                "StrictHostKeyChecking=no",
-                "-o",
-                "UserKnownHostsFile=/dev/null",
-                "-o",
-                "LogLevel=ERROR",
-                "-t",
-                f"{ssh_user}@{ip_addr}",
-                remote_sh,
-            ]
+            ssh_cmd = buildSshCmd(ssh_key, ssh_user, ip_addr, remote_sh)
             res = subprocess.run(ssh_cmd, check=False)
             if res.returncode != 0:
                 sys.stderr.write(

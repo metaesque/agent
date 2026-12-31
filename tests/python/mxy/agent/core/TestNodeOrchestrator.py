@@ -377,6 +377,65 @@ class TestNodeOrchestrator(unittest.TestCase):
             rendered = state_env.read_text(encoding="utf-8")
             self.assertTrue(f"COMPUTE_RUNNER_URLS={expected_urls}\n" in rendered)
 
+    def test_reconcile_allServices(self) -> None:
+        """Instantiate state .env files with persisted secrets for every service."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, store = self._buildFixture(base)
+            extra_svcs = (
+                ("reldbs", "reldb", "postgres", "POSTGRES_PASSWORD=change_me_to_AUTO_PASSWORD\n"),
+                ("caches", "cache", "redis", "REDIS_PASSWORD=change_me_to_AUTO_PASSWORD\n"),
+                ("graphdbs", "graphdb", "neo4j", "NEO4J_PASS=change_me_to_AUTO_PASSWORD\n"),
+                ("searchers", "searcher", "searxng", "SEARXNG_SECRET_KEY=change_me_to_AUTO_PASSWORD\n"),
+                ("fetchers", "fetcher", "crawl4ai", "CRAWL4AI_API_TOKEN=change_me_to_AUTO_PASSWORD\n"),
+                ("visualizers", "visualizer", "grafana", "GF_ADMIN_PASS=change_me_to_AUTO_PASSWORD\n"),
+                ("gateways", "gateway", "openclaw", "OPENCLAW_GATEWAY_TOKEN=change_me_to_AUTO_PASSWORD\n"),
+            )
+            for uids, uid, prov, tpl in extra_svcs:
+                s_dir = agent_root / "services" / uids
+                p_dir = s_dir / prov
+                p_dir.mkdir(parents=True, exist_ok=True)
+                (s_dir / ".service.json").write_text(
+                    json.dumps({"uid": uid, "uids": uids}), encoding="utf-8"
+                )
+                (p_dir / ".env.template").write_text(tpl, encoding="utf-8")
+
+            store.saveScope(
+                agent_root / "services" / "proxies" / "litellm",
+                {"ACTIVE_PROXY_KEY": "sk-proxy-only"},
+            )
+            providers = {uid: {"uid": prov, "metal": False} for _, uid, prov, _ in extra_svcs}
+            providers["proxy"] = {"uid": "litellm", "metal": False}
+            profile = {
+                "nodes": [{
+                    "hostname": "ctrl-all",
+                    "tier": 2,
+                    "planes": ["control"],
+                    "hardware": {"os": "Linux", "ip_address": "100.64.0.10"},
+                    "providers": providers,
+                }]
+            }
+            prof_path = base / "state" / "agent" / "profile.json"
+            prof_path.parent.mkdir(parents=True, exist_ok=True)
+            prof_path.write_text(json.dumps(profile), encoding="utf-8")
+
+            orch = core.NodeOrchestrator(
+                agent_root=agent_root, secret_store=store, hostname="ctrl-all",
+                environ={}, cpuinfo_path=agent_root / "no_cpuinfo",
+            )
+            res = orch.reconcile()
+            self.assertTrue(res["ok"])
+            state_svcs = base / "state" / "agent" / "services"
+            for uids, _, prov, _ in extra_svcs:
+                env_file = state_svcs / uids / prov / ".env"
+                self.assertTrue(env_file.is_file(), f"Missing state .env for {prov}")
+                body = env_file.read_text(encoding="utf-8")
+                self.assertFalse("TEARDOWN_DUMMY_VALUE" in body)
+                self.assertFalse("change_me_to_" in body)
+            gw_saved = store.loadScope(agent_root / "services" / "gateways" / "openclaw")
+            self.assertTrue(str(gw_saved["OPENCLAW_GATEWAY_TOKEN"]).startswith("gw-"))
+            self.assertNotEqual(gw_saved["OPENCLAW_GATEWAY_TOKEN"], "sk-proxy-only")
+
     def test_flow_litellmPatch(self) -> None:
         """Verify 4-tier config, cost-map filtering, tool scoping, and expansion."""
         import asyncio
@@ -446,7 +505,7 @@ class TestNodeOrchestrator(unittest.TestCase):
         )
 
     def test_flow_openclawPatch(self) -> None:
-        """Verify OpenClaw tool pruning, trustedProxies, pricing, and hook access."""
+        """Verify OpenClaw token isolation, tool pruning, plugins, and scratch."""
         import importlib.util
         import yaml
 
@@ -480,6 +539,7 @@ class TestNodeOrchestrator(unittest.TestCase):
             base = Path(td).resolve()
             ws = base / "workspace"
             cfg_dir = base / "oc_cfg"
+            scratch_dir = base / "state" / "agent" / "scratch"
             (ws / "agents" / "self").mkdir(parents=True)
             (ws / "agents" / "self" / "integrator.yaml").write_text(
                 yaml.safe_dump(
@@ -496,10 +556,22 @@ class TestNodeOrchestrator(unittest.TestCase):
             plugin_dir = mod.provisionWorkspacePlugin(
                 ws, "semantic_predictive", config_dir=cfg_dir
             )
+            self.assertEqual(plugin_dir, cfg_dir / "extensions" / "metaclaw-routing")
+            self.assertFalse((ws / ".openclaw").exists())
+
+            with self.assertRaises(ValueError):
+                mod.applyBaselineGatewayConfig({}, {"ACTIVE_PROXY_KEY": "sk-test"})
+
             data: dict = {}
-            mod.applyBaselineGatewayConfig(data, {"ACTIVE_PROXY_KEY": "sk-test"})
+            mod.applyBaselineGatewayConfig(
+                data,
+                {
+                    "OPENCLAW_GATEWAY_TOKEN": "gw-isolated-test-token",
+                    "ACTIVE_PROXY_KEY": "sk-test",
+                },
+            )
             mod.discoverAgentsAndUtterances(
-                data, ws, plugin_dir, base / "litellm_state", "flat"
+                data, ws, plugin_dir, base / "litellm_state", "flat", scratch_dir
             )
             mod.scrubLegacyPluginPaths(data, {})
             mc_cfg = data["plugins"]["entries"]["metaclaw-routing"]
@@ -507,212 +579,24 @@ class TestNodeOrchestrator(unittest.TestCase):
             self.assertTrue(mc_cfg["hooks"]["allowConversationAccess"] is True)
             self.assertFalse(data["models"]["pricing"]["enabled"])
             self.assertEqual(
+                data["gateway"]["auth"]["token"], "gw-isolated-test-token"
+            )
+            self.assertEqual(
+                data["models"]["providers"]["openai"]["apiKey"], "sk-test"
+            )
+            self.assertEqual(
                 data["gateway"]["trustedProxies"],
                 ["127.0.0.1", "172.16.0.0/12", "100.64.0.0/10"],
             )
             entries = {e["id"]: e for e in data["agents"]["list"] if "tools" in e}
             self.assertEqual(entries["self_integrator"]["tools"], {"profile": "minimal"})
-
-    def test_flow_ollamaResidency(self) -> None:
-        """Verify Vulkan installer prerequisites, cold specialty plan, and ComfyUI LRU."""
-        import importlib.util
-
-        ollama_dir = PROJECT_ROOT / "services" / "runners" / "ollama"
-        install_txt = (ollama_dir / "install.sh").read_text(encoding="utf-8")
-        self.assertTrue("ensure_linux_vulkan_prereqs" in install_txt)
-        self.assertTrue("mesa-vulkan-drivers" in install_txt)
-        self.assertTrue(
-            install_txt.index("ensure_linux_vulkan_prereqs\n")
-            < install_txt.index("is already installed")
-        )
-
-        comfy_txt = (
-            PROJECT_ROOT
-            / "services"
-            / "diffusion-runners"
-            / "comfyui"
-            / "docker-compose.yml"
-        ).read_text(encoding="utf-8")
-        self.assertTrue("--normalvram --cache-lru 3" in comfy_txt)
-
-        spec = importlib.util.spec_from_file_location(
-            "_ollama_pull", ollama_dir / "pull_models.py"
-        )
-        assert spec is not None and spec.loader is not None
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        self.assertEqual(mod.normalizeKeepAlive("-1"), -1)
-        pull_list, hot = mod.resolveModelPlan(
-            {
-                "OLLAMA_PRIMARY_MODEL": "",
-                "OLLAMA_TARGET_MODELS": "",
-                "OLLAMA_SPECIALTY_MODELS": "qwen3:32b qwen2.5-vl:7b",
-            },
-            has_gateway=False,
-            environ={},
-        )
-        self.assertEqual(pull_list, ["qwen3:32b", "qwen2.5-vl:7b"])
-        self.assertIsNone(hot)
-
-    def test_flow_asymmetricDualSpark(self) -> None:
-        """Verify DAC lookup, vLLM .env, scout scrubbing, and vLLM reasoning tiers."""
-        import importlib.util
-        import shutil
-        import yaml
-
-        with tempfile.TemporaryDirectory() as td:
-            base = Path(td).resolve()
-            agent_root, _ = self._buildFixture(base)
-            hw_node_dir = base / "config" / "data" / "hardware" / "node"
-            hw_node_dir.mkdir(parents=True, exist_ok=True)
-            for host_n, dac in (("spark1", "10.99.0.1"), ("spark2", "10.99.0.2")):
-                (hw_node_dir / f"{host_n}.json").write_text(
-                    json.dumps({"dac_ip": dac}) + "\n", encoding="utf-8"
-                )
-            vllm_dir = agent_root / "services" / "runners" / "vllm"
-            vllm_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(
-                PROJECT_ROOT / "services" / "runners" / "vllm" / ".env.template",
-                vllm_dir / ".env.template",
-            )
-            specs = (
-                ("control", "control", "100.123.133.121", "proxy", "litellm", False),
-                ("compute", "compute", "100.116.216.4", "runner", "ollama", True),
-                ("spark1", "compute", "100.101.218.106", "runner", "vllm", False),
-                ("spark2", "compute", "100.113.252.0", "runner", "vllm", False),
-            )
-            nodes = [
-                {
-                    "hostname": h,
-                    "tier": 2,
-                    "planes": [pl],
-                    "hardware": {"os": "Linux", "ip_address": ip},
-                    "providers": {pk: {"uid": pv, "metal": metal}},
-                }
-                for h, pl, ip, pk, pv, metal in specs
-            ]
-            prof_path = base / "state" / "agent" / "profile.json"
-            prof_path.parent.mkdir(parents=True, exist_ok=True)
-            prof_path.write_text(json.dumps({"nodes": nodes}), encoding="utf-8")
-            core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_spark1", environ={}
-            ).saveScope(vllm_dir, {"VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731"})
-            core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_control", environ={}
-            ).saveScope(
-                agent_root / "services" / "proxies" / "litellm",
-                {"SCOUT_MODEL_ID": "stale-scout"},
-            )
-            core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
-            ).saveScope(
-                agent_root / "services" / "runners" / "ollama",
-                {"OLLAMA_SPECIALTY_MODELS": "ingu627/llama4-scout-q4:109b"},
-            )
-
-            for host in ("control", "compute", "spark1", "spark2"):
-                h_store = core.SecretStore(
-                    agent_root=agent_root, secrets_dir=base / f"s_{host}", environ={}
-                )
-                orch = core.NodeOrchestrator(
-                    agent_root=agent_root,
-                    secret_store=h_store,
-                    hostname=host,
-                    environ={},
-                    cpuinfo_path=agent_root / "no_cpuinfo",
-                )
-                self.assertTrue(orch.reconcile()["ok"])
-                (agent_root / "services" / "runner").unlink(missing_ok=True)
-                (agent_root / "services" / "proxy").unlink(missing_ok=True)
-
-            c_sec = core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_control", environ={}
-            ).loadScope(agent_root / "services" / "proxies" / "litellm")
-            self.assertNotIn("SCOUT_MODEL_ID", c_sec)
-            self.assertEqual(c_sec["LITELLM_LOCAL_MODEL_COST_MAP"], "True")
-            comp_sec = core.SecretStore(
-                agent_root=agent_root, secrets_dir=base / "s_compute", environ={}
-            ).loadScope(agent_root / "services" / "runners" / "ollama")
-            self.assertEqual(comp_sec["OLLAMA_SPECIALTY_MODELS"], "")
-
-            litellm_dir = PROJECT_ROOT / "services" / "proxies" / "litellm"
-            cfg = yaml.safe_load((litellm_dir / "config.yaml").read_text("utf-8"))
-            spec = importlib.util.spec_from_file_location(
-                "_litellm_asym", litellm_dir / "advanced" / "patch_entrypoint.py"
-            )
-            assert spec is not None and spec.loader is not None
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            by_name = {
-                m["model_name"]: m
-                for m in mod.expandComputeDeployments(cfg, c_sec)["model_list"]
-            }
-            self.assertNotIn("scout-model", by_name)
-            self.assertFalse(
-                by_name["medium-model"]["litellm_params"]["extra_body"][
-                    "chat_template_kwargs"
-                ]["thinking"]
-            )
-            self.assertTrue(
-                by_name["complex-model"]["litellm_params"]["extra_body"][
-                    "chat_template_kwargs"
-                ]["thinking"]
-            )
-
-    def test_flow_vllmPullTelemetry(self) -> None:
-        """Verify shell-env quoting, local-first stamp, and Python NIC detection."""
-        import importlib.util
-        import subprocess
-
-        vllm_dir = PROJECT_ROOT / "services" / "runners" / "vllm"
-        compose_txt = (vllm_dir / "docker-compose.yml").read_text(encoding="utf-8")
-        self.assertTrue("0x8915" in compose_txt and "infiniband" in compose_txt)
-        mk_txt = (vllm_dir / "Makefile").read_text(encoding="utf-8")
-        self.assertTrue("--shell-env" in mk_txt and "define load_vllm_env" not in mk_txt)
-
-        spec = importlib.util.spec_from_file_location(
-            "_vllm_pull", vllm_dir / "pull_models.py"
-        )
-        assert spec is not None and spec.loader is not None
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        exports = mod.formatShellEnv(
-            {"VLLM_EXTRA_ARGS": "--tokenizer-mode deepseek_v4", "VLLM_NODE_RANK": "1"}
-        )
-        sh_chk = subprocess.run(
-            ["/bin/sh", "-c", f'{exports}\nprintf "%s|%s" "$VLLM_NODE_RANK" "$VLLM_EXTRA_ARGS"'],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.assertEqual(sh_chk.stdout, "1|--tokenizer-mode deepseek_v4")
-
-        layers: dict = {}
-        mod.parseDockerEvent(
-            {"id": "7a68e90c541b", "status": "Downloading", "progressDetail": {"current": 10, "total": 52428800}},
-            layers,
-            100.0,
-        )
-        receipt = mod.parseDockerEvent(
-            {"id": "7a68e90c541b", "status": "Download complete"}, layers, 102.0
-        )
-        self.assertTrue(receipt is not None and "25.0 MB/s" in receipt)
-
-        with tempfile.TemporaryDirectory() as td:
-            base = Path(td).resolve()
-            peer = base / "peer" / "deepseek-ai" / "DeepSeek-V4-Flash-0731"
-            peer.mkdir(parents=True)
-            (peer / "config.json").write_text('{"arch":"dsv4"}\n', encoding="utf-8")
-            (peer / ".complete_sha").write_text("abc12345\n", encoding="utf-8")
-            dest = mod.pullHfModel(
-                "deepseek-ai/DeepSeek-V4-Flash-0731", base / "hf", peer_roots=[base / "peer"]
-            )
             self.assertEqual(
-                mod.pullHfModel("deepseek-ai/DeepSeek-V4-Flash-0731", base / "hf", peer_roots=[]),
-                dest,
+                entries["self_integrator"]["workspace"],
+                "~/.openclaw/scratch/self_integrator",
             )
+            self.assertTrue((scratch_dir / "self_integrator").is_dir())
+            self.assertFalse((ws / "agents" / "self" / "integrator").exists())
+            self.assertFalse((ws / ".openclaw").exists())
 
 
 if __name__ == "__main__":

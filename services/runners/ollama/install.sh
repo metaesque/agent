@@ -157,10 +157,6 @@ else
     if [ -d "/usr/local/lib/ollama" ]; then
         sudo rm -rf /usr/local/lib/ollama
     fi
-    if command -v getent >/dev/null 2>&1 && getent group ollama >/dev/null 2>&1; then
-        sudo userdel -r ollama 2>/dev/null || true
-        sudo groupdel ollama 2>/dev/null || true
-    fi
 
     if [ -f "tmp_extract/bin/ollama" ]; then
         mv tmp_extract/bin/ollama ./ollama

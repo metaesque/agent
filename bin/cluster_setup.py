@@ -67,22 +67,31 @@ def get_required_ssh_key():
     print(f"  [SSH] Key not found at {metaesque_key}; using default/Tailscale SSH.")
     return None
 
-def run_remote(ip_address, ssh_user, key_filename, cmd, hide=False, prefix=""):
-    """Execute a remote command over native OpenSSH with optional TTY stream."""
+def run_remote(
+    ip_address,
+    ssh_user,
+    key_filename,
+    cmd,
+    hide=False,
+    prefix="",
+    stdin_data=None,
+):
+    """Execute a remote command over native OpenSSH with optional stdin/TTY."""
     ssh_cmd = [
         "ssh",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR",
     ]
     if key_filename:
         ssh_cmd.extend(["-i", key_filename])
-    if not hide:
+    if not hide and stdin_data is None:
         ssh_cmd.append("-t")
     ssh_cmd.extend([f"{ssh_user}@{ip_address}", cmd])
 
-    if hide:
-        return subprocess.run(ssh_cmd, capture_output=True, text=True)
+    if hide or stdin_data is not None:
+        return subprocess.run(
+            ssh_cmd, input=stdin_data, capture_output=True, text=True
+        )
     if prefix:
         print(f"\n--- [Remote Stream: {prefix}] ---", flush=True)
     process = subprocess.run(ssh_cmd)
@@ -100,8 +109,7 @@ def scp_remote(ip_address, ssh_user, key_filename, src, dst):
     """Transfer a file to a remote cluster node using native OpenSSH SCP."""
     scp_cmd = [
         "scp",
-        "-o", "StrictHostKeyChecking=no",
-        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "StrictHostKeyChecking=accept-new",
         "-o", "LogLevel=ERROR",
     ]
     if key_filename:
@@ -193,9 +201,8 @@ def _load_agent_core():
     return core.HostPaths.inferAgentRoot(__file__), core
 
 def configure_env_secrets(profile, ssh_key=None):
-    """Persist cluster secrets in 0600 SecretStore and sync via env_instantiate."""
+    """Persist cluster secrets in 0600 SecretStore and sync over SSH stdin."""
     import secrets
-    import shlex
     import string
 
     print("\n[Phase 4] Configuring Global Secrets (0600 SecretStore)...")
@@ -235,6 +242,10 @@ def configure_env_secrets(profile, ssh_key=None):
         "if [ -d ~/workspace/src/projects/agent ]; then "
         "cd ~/workspace/src/projects/agent; else cd ~/repo; fi"
     )
+    proxy_payload = json.dumps({
+        "ACTIVE_PROXY_KEY": str(active_key),
+        "GEMINI_API_KEY": str(gemini_key),
+    })
     local_host = socket.gethostname()
     for node in profile.get("nodes", []):
         if node.get("hostname") == local_host or node.get("tier") not in (2, 4):
@@ -244,20 +255,22 @@ def configure_env_secrets(profile, ssh_key=None):
         print(f"  -> Pushing 0600 secrets to {node['hostname']} ({ip})...")
         proxy_cmd = (
             f"{remote_cd} && python3 ./bin/env_instantiate.py "
-            "--dir ./services/proxies/litellm "
-            f"--set {shlex.quote('ACTIVE_PROXY_KEY=' + str(active_key))} "
-            f"--set {shlex.quote('GEMINI_API_KEY=' + str(gemini_key))}"
+            "--dir ./services/proxies/litellm --set-stdin"
         )
-        res = run_remote(ip, user, ssh_key, proxy_cmd, hide=True)
+        res = run_remote(
+            ip, user, ssh_key, proxy_cmd, hide=True, stdin_data=proxy_payload
+        )
         if res.returncode != 0:
             print(f"  -> WARNING: Failed to push Proxy secrets: {res.stderr}")
         if ts_key:
+            ts_payload = json.dumps({"TAILSCALE_AUTHKEY": str(ts_key)})
             ts_cmd = (
                 f"{remote_cd} && python3 ./bin/env_instantiate.py "
-                "--dir ./services/networks/tailscale "
-                f"--set {shlex.quote('TAILSCALE_AUTHKEY=' + str(ts_key))}"
+                "--dir ./services/networks/tailscale --set-stdin"
             )
-            res_ts = run_remote(ip, user, ssh_key, ts_cmd, hide=True)
+            res_ts = run_remote(
+                ip, user, ssh_key, ts_cmd, hide=True, stdin_data=ts_payload
+            )
             if res_ts.returncode != 0:
                 print("  -> WARNING: Failed to push Tailscale secrets.")
 

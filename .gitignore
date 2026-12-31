@@ -37,6 +37,7 @@ ollama-runner/.updated
 ollama-runner/bin/
 ollama-runner/ollama.log
 ollama.log
+openclaw_releases.md
 output/
 profile.json
 router.json

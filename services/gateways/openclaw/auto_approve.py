@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-CWD OpenClaw Control UI browser launcher and device pairing watcher."""
+"""Zero-CWD OpenClaw Control UI browser launcher and gated device pairing tool."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ import socket
 import subprocess
 import sys
 import time
-from typing import List, Optional, Sequence
+from typing import Callable, List, Optional, Sequence
 import webbrowser
 
 _SERVICE_DIR = Path(__file__).resolve().parent
@@ -31,13 +31,19 @@ UUID_RE = re.compile(
 
 
 def buildParser() -> argparse.ArgumentParser:
-    """Build zero-CWD CLI parser for OpenClaw UI pairing auto-approval."""
+    """Build zero-CWD CLI parser for gated OpenClaw device pairing."""
     parser = argparse.ArgumentParser(
-        description="Launch OpenClaw UI URL and auto-approve device pairing."
+        description="Launch OpenClaw UI URL and approve confirmed device pairing."
     )
     parser.add_argument(
         "url",
         help="Target OpenClaw Control UI URL including authentication token.",
+    )
+    parser.add_argument(
+        "--approve-first",
+        action="store_true",
+        default=False,
+        help="Approve strictly the first pending device UUID without prompting.",
     )
     return parser
 
@@ -86,7 +92,7 @@ def getPendingUuids() -> List[str]:
             return []
         data = json.loads(res.stdout)
     except (OSError, ValueError) as exc:
-        print(f"[Auto-Approve] JSON parsing error: {exc}", flush=True)
+        print(f"[Pairing] JSON parsing error: {exc}", flush=True)
         return []
 
     found: set[str] = set()
@@ -103,8 +109,47 @@ def getPendingUuids() -> List[str]:
     return sorted(found)
 
 
+def confirmDevice(
+    req_id: str,
+    approve_first: bool = False,
+    input_fn: Callable[[str], str] = input,
+) -> bool:
+    """Return True when --approve-first is active or operator enters y/yes."""
+    if approve_first:
+        return True
+    try:
+        answer = input_fn(f"Approve pending device {req_id}? [y/N]: ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in {"y", "yes"}
+
+
+def approveDevice(req_id: str) -> bool:
+    """Approve one pending device UUID inside openclaw-gateway."""
+    print(f"\n[Pairing] Approving pending device ({req_id})...", flush=True)
+    res = subprocess.run(
+        [
+            "docker",
+            "exec",
+            "openclaw-gateway",
+            "openclaw",
+            "devices",
+            "approve",
+            req_id,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if "Approved" in res.stdout:
+        print(f"[Pairing] Successfully approved {req_id}", flush=True)
+        return True
+    print(f"[Pairing] Approval failed: {res.stdout}", flush=True)
+    return False
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Open or print dashboard URL and approve pending pairing requests."""
+    """Open or print dashboard URL and approve explicitly confirmed devices."""
     args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(_SERVICE_DIR)
 
@@ -113,55 +158,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"\n{bar}\nPLEASE MANUALLY NAVIGATE TO: {args.url}\n{bar}")
         print("\n[INSTRUCTIONS]")
         print("1. Open the URL above in your browser to initiate pairing.")
-        print("2. This watcher will approve the pending UUID automatically.")
-        print("3. Once approved below, click Connect in your browser.\n")
+        print("2. Confirm the displayed device UUID when prompted below.")
+        print("3. Once approved, click Connect in your browser.\n")
         input("Press <Enter> once the URL has been loaded in your browser... ")
     else:
-        print(f"\n[Auto-Approve] Launching browser to: {args.url}")
+        print(f"\n[Pairing] Launching browser to: {args.url}")
         webbrowser.open(args.url)
 
-    print("\n[Auto-Approve] Starting watch loop...", flush=True)
-    approved = 0
+    print("\n[Pairing] Watching for pending device pairing requests...", flush=True)
+    declined: set[str] = set()
     for _ in range(15):
         for req_id in getPendingUuids():
-            print(
-                f"\n[Auto-Approve] Approving pending device ({req_id})...",
-                flush=True,
-            )
-            res = subprocess.run(
-                [
-                    "docker",
-                    "exec",
-                    "openclaw-gateway",
-                    "openclaw",
-                    "devices",
-                    "approve",
-                    req_id,
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if "Approved" in res.stdout:
-                print(
-                    f"[Auto-Approve] Successfully approved {req_id}",
-                    flush=True,
-                )
-                approved += 1
-            else:
-                print(
-                    f"[Auto-Approve] Approval failed: {res.stdout}",
-                    flush=True,
-                )
-        if approved > 0:
-            print("\n[Auto-Approve] Device pairing complete.", flush=True)
-            return 0
+            if req_id in declined:
+                continue
+            if not confirmDevice(req_id, approve_first=args.approve_first):
+                print(f"[Pairing] Skipped device {req_id}.", flush=True)
+                declined.add(req_id)
+                continue
+            if approveDevice(req_id):
+                print("\n[Pairing] Device pairing complete.", flush=True)
+                return 0
         time.sleep(2)
 
-    print(
-        "\n[Auto-Approve] Watch loop finished with no pending requests.",
-        flush=True,
-    )
+    print("\n[Pairing] Watch loop finished with no approved requests.", flush=True)
     return 0
 
 
