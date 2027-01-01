@@ -266,6 +266,83 @@ class TestGatewayConfigPatcher(unittest.TestCase):
             self.assertTrue(Path(res["scratch_dir"], "orchestrator").is_dir())
             self.assertFalse((ws / ".openclaw").exists())
 
+    def test_discoverAgents_markdown(self) -> None:
+        """Sync bootstrap Markdown, overlay agent files, and keep MEMORY.md."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            _, ws, _, patcher = self._scaffold(base)
+            for fname in services.GatewayConfigPatcher.BOOTSTRAP_MD_FILES:
+                (ws / fname).write_text(f"root {fname}\n", encoding="utf-8")
+            (ws / "README.md").write_text("ignore readme\n", encoding="utf-8")
+
+            orch_dir = ws / "agents" / "orchestrator"
+            dev_dir = ws / "agents" / "software" / "dev"
+            orch_dir.mkdir(parents=True)
+            dev_dir.mkdir(parents=True)
+            (ws / "agents" / "orchestrator.yaml").write_text(
+                yaml.safe_dump({"name": "orchestrator", "default": True}),
+                encoding="utf-8",
+            )
+            (ws / "agents" / "software" / "dev.yaml").write_text(
+                yaml.safe_dump({"name": "dev"}),
+                encoding="utf-8",
+            )
+            (orch_dir / "SOUL.md").write_text("orch soul\n", encoding="utf-8")
+            (orch_dir / "MEMORY.md").write_text("orch mem\n", encoding="utf-8")
+            (orch_dir / "EXTRA.md").write_text("orch extra\n", encoding="utf-8")
+            (dev_dir / "IDENTITY.md").write_text("dev id\n", encoding="utf-8")
+
+            cfg_dir = base / "state" / "agent" / "config"
+            p_dir = patcher.provisionPlugin("lexical_predictive", cfg_dir)
+            scratch = base / "state" / "agent" / "scratch"
+            litellm = base / "state" / "agent" / "litellm"
+            cnt = patcher.discoverAgents({}, ws, p_dir, litellm, scratch)
+            self.assertEqual(cnt, 2)
+
+            o_scr = scratch / "orchestrator"
+            d_scr = scratch / "software_dev"
+            self.assertEqual((o_scr / "SOUL.md").read_text("utf-8"), "orch soul\n")
+            self.assertEqual((o_scr / "MEMORY.md").read_text("utf-8"), "orch mem\n")
+            self.assertEqual((o_scr / "EXTRA.md").read_text("utf-8"), "orch extra\n")
+            self.assertEqual((o_scr / "AGENTS.md").read_text("utf-8"), "root AGENTS.md\n")
+            self.assertFalse((o_scr / "README.md").exists())
+            self.assertEqual((d_scr / "IDENTITY.md").read_text("utf-8"), "dev id\n")
+            self.assertEqual((d_scr / "SOUL.md").read_text("utf-8"), "root SOUL.md\n")
+            self.assertEqual((d_scr / "MEMORY.md").read_text("utf-8"), "root MEMORY.md\n")
+
+            (o_scr / "MEMORY.md").write_text("live memory\n", encoding="utf-8")
+            (ws / "SOUL.md").write_text("updated root soul\n", encoding="utf-8")
+            patcher.discoverAgents({}, ws, p_dir, litellm, scratch)
+            self.assertEqual((o_scr / "MEMORY.md").read_text("utf-8"), "live memory\n")
+            self.assertEqual(
+                (d_scr / "SOUL.md").read_text("utf-8"), "updated root soul\n"
+            )
+
+    def test_flow_openclawTestCli(self) -> None:
+        """Fail closed in openclaw_test.py without ACTIVE_PROXY_KEY fallback."""
+        import importlib.util
+        import io
+        import os
+        from unittest import mock
+
+        cli_path = PROJECT_ROOT / "bin" / "openclaw_test.py"
+        src_text = cli_path.read_text(encoding="utf-8")
+        self.assertFalse("ACTIVE_PROXY_KEY" in src_text)
+
+        spec = importlib.util.spec_from_file_location("_oc_test_cli", cli_path)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        buf = io.StringIO()
+        env = {"ACTIVE_PROXY_KEY": "sk-proxy-only"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            with mock.patch.object(mod, "loadLocalEnv", lambda _r: None):
+                with mock.patch("sys.stdout", buf):
+                    rc = mod.main(["-t", "simple"])
+        self.assertEqual(rc, 1)
+        self.assertTrue("OPENCLAW_GATEWAY_TOKEN" in buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -67,15 +67,16 @@ class TestClusterRepoPlan(unittest.TestCase):
             )
 
     def test_repoIds(self) -> None:
-        """Prepend workspace when requested and preserve repos.json ordering."""
+        """Include optional workspace and local overlay ids in stable order."""
         with tempfile.TemporaryDirectory() as td:
             agent_root = self._scaffoldWorkspace(Path(td).resolve(), True)
             plan = core.ClusterRepoPlan(agent_root=agent_root, environ={})
             self.assertEqual(
-                plan.repoIds(), ["workspace", "metaxy", "tasks", "chatx", "agent"]
+                plan.repoIds(),
+                ["workspace", "metaxy", "tasks", "chatx", "agent", "local"],
             )
             self.assertEqual(
-                plan.repoIds(include_workspace=False),
+                plan.repoIds(include_workspace=False, include_local=False),
                 ["metaxy", "tasks", "chatx", "agent"],
             )
 
@@ -98,7 +99,7 @@ class TestClusterRepoPlan(unittest.TestCase):
             self.assertEqual(cmd[-1], "wmh@100.64.0.2:~/local/")
 
     def test_localSpecs(self) -> None:
-        """Map workspace, metaxy, sibling repos, and agent to resolved paths."""
+        """Map workspace, metaxy, siblings, agent, and local overlay paths."""
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             agent_root = self._scaffoldWorkspace(base, True)
@@ -114,15 +115,20 @@ class TestClusterRepoPlan(unittest.TestCase):
                 base / "umbrella" / "workspace" / "src" / "projects" / "tasks",
             )
             self.assertEqual(mapped["agent"], agent_root)
+            self.assertEqual(mapped["local"], base / "umbrella" / "local")
+            self.assertFalse("local" in dict(plan.localSpecs(include_local=False)))
 
     def test_remoteSpecs(self) -> None:
-        """Emit POSIX REPO_DIR specs for siblings plus ~/repo fallback on agent."""
+        """Emit POSIX REPO_DIR specs for siblings, agent, and local overlay."""
         with tempfile.TemporaryDirectory() as td:
             agent_root = self._scaffoldWorkspace(Path(td).resolve(), True)
             plan = core.ClusterRepoPlan(agent_root=agent_root, environ={})
             mapped = dict(plan.remoteSpecs())
-            self.assertTrue("projects/\"tasks" in mapped["tasks"] or "projects/\"'tasks'" in mapped["tasks"] or "tasks" in mapped["tasks"])
+            self.assertTrue("tasks" in mapped["tasks"])
             self.assertTrue("$HOME/repo" in mapped["agent"])
+            self.assertTrue("$METAXY_ROOT/local" in mapped["local"])
+            self.assertTrue("$HOME/workspace/src/projects/local" in mapped["local"])
+            self.assertTrue("$HOME/local" in mapped["local"])
 
     def test_buildGitProbeCmd(self) -> None:
         """Emit ff-only pull command with zero utterances git checkout hack."""
@@ -133,6 +139,45 @@ class TestClusterRepoPlan(unittest.TestCase):
         self.assertTrue("--untracked-files=no" in cmd)
         self.assertFalse("utterances-agents.yaml" in cmd)
         self.assertFalse("git checkout --" in cmd)
+
+    def test_buildLocalOverlayCmd_clone(self) -> None:
+        """Initialize sparse-checkout cone with config and agent dirs on clone."""
+        cmd = core.ClusterRepoPlan.buildLocalOverlayCmd(
+            'REPO_DIR="$HOME/local"',
+            mode="pull",
+            local_url="git@github.com:metawade/metaxy-local.git",
+            sparse_dirs=("config", "agent"),
+        )
+        self.assertTrue("git clone --no-checkout" in cmd)
+        self.assertTrue("git sparse-checkout init --cone" in cmd)
+        self.assertTrue("git sparse-checkout set config agent" in cmd)
+        self.assertTrue("git checkout" in cmd)
+        self.assertTrue('ACTION="cloned"' in cmd)
+
+    def test_buildLocalOverlayCmd_dry(self) -> None:
+        """Emit dry_clone sentinel instead of mutating when dry_run is True."""
+        cmd = core.ClusterRepoPlan.buildLocalOverlayCmd(
+            'REPO_DIR="$HOME/local"',
+            mode="pull",
+            dry_run=True,
+            local_url="git@github.com:metawade/metaxy-local.git",
+        )
+        self.assertTrue("dry_clone" in cmd)
+        self.assertFalse("git clone" in cmd)
+
+    def test_buildRemoteScript_overlay(self) -> None:
+        """Wire buildLocalOverlayCmd into remote script when local_url is set."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root = self._scaffoldWorkspace(Path(td).resolve(), True)
+            plan = core.ClusterRepoPlan(agent_root=agent_root, environ={})
+            script = plan.buildRemoteScript(
+                mode="pull",
+                local_url="git@github.com:metawade/metaxy-local.git",
+                sparse_dirs=("config", "agent"),
+            )
+            self.assertTrue("git sparse-checkout set config agent" in script)
+            no_local = plan.buildRemoteScript(mode="pull", include_local=False)
+            self.assertFalse("$METAXY_ROOT/local" in no_local)
 
 
 if __name__ == "__main__":

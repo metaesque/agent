@@ -419,6 +419,117 @@ class TestClusterSyncer(unittest.TestCase):
         )
         self.assertTrue("git reset --hard" in cmd)
 
+    def test_syncCluster_overlay(self) -> None:
+        """Clone local overlay via sparse-checkout and verify SHA parity."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, prof_path = self._scaffoldCluster(base)
+            sha_loc = "7777777777777777777777777777777777777777"
+            calls: List[List[str]] = []
+
+            def fake_run(
+                cmd: Sequence[str], _timeout: int
+            ) -> subprocess.CompletedProcess[str]:
+                argv = list(cmd)
+                calls.append(argv)
+                if argv[0] == "rsync":
+                    return subprocess.CompletedProcess(argv, 0, "", "")
+                loc_act = "cloned" if argv[0] == "ssh" else "ok"
+                out = (
+                    self._syncLines("MXY_SYNC|workspace|ABSENT|-|-|0|0|absent")
+                    + f"MXY_SYNC|local|main|{sha_loc}|{sha_loc}|0|0|{loc_act}\n"
+                )
+                return subprocess.CompletedProcess(argv, 0, out, "")
+
+            buf = io.StringIO()
+            syncer = core.ClusterSyncer(
+                agent_root=agent_root,
+                hostname="control",
+                home_dir=base / "home",
+                environ={"USER": "wmh"},
+                runner=fake_run,
+                stream=buf,
+            )
+            res = syncer.syncCluster(
+                profile_path=prof_path,
+                local_url="git@github.com:metawade/metaxy-local.git",
+                sparse_dirs=("config", "agent"),
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["canonical_shas"]["local"], "7777777")
+            ssh_call = next(c for c in calls if c[0] == "ssh")
+            self.assertTrue("git sparse-checkout set config agent" in ssh_call[-1])
+            self.assertTrue("CLONED" in buf.getvalue())
+
+    def test_syncCluster_dryClone(self) -> None:
+        """Render DRY_CLONE without mutating when dry_run and local_url set."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            agent_root, prof_path = self._scaffoldCluster(base)
+            sha_loc = "8888888888888888888888888888888888888888"
+            calls: List[List[str]] = []
+
+            def fake_run(
+                cmd: Sequence[str], _timeout: int
+            ) -> subprocess.CompletedProcess[str]:
+                argv = list(cmd)
+                calls.append(argv)
+                if argv[0] == "ssh":
+                    loc_line = "MXY_SYNC|local|ABSENT|-|-|0|0|dry_clone\n"
+                else:
+                    loc_line = f"MXY_SYNC|local|main|{sha_loc}|{sha_loc}|0|0|dry_run\n"
+                out = self._syncLines("MXY_SYNC|workspace|ABSENT|-|-|0|0|absent") + loc_line
+                return subprocess.CompletedProcess(argv, 0, out, "")
+
+            buf = io.StringIO()
+            syncer = core.ClusterSyncer(
+                agent_root=agent_root,
+                hostname="control",
+                home_dir=base / "home",
+                environ={"USER": "wmh"},
+                runner=fake_run,
+                stream=buf,
+            )
+            res = syncer.syncCluster(
+                profile_path=prof_path,
+                dry_run=True,
+                local_url="git@github.com:metawade/metaxy-local.git",
+            )
+            self.assertTrue(res["ok"])
+            ssh_call = next(c for c in calls if c[0] == "ssh")
+            self.assertFalse("git clone" in ssh_call[-1])
+            self.assertTrue("DRY_CLONE" in buf.getvalue())
+
+    def test_checkShaParity_localSkew(self) -> None:
+        """Fail closed when local overlay HEAD SHA diverges across nodes."""
+        sha_l1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        sha_l2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ctl = (
+            self._syncLines("MXY_SYNC|workspace|ABSENT|-|-|0|0|absent")
+            + f"MXY_SYNC|local|main|{sha_l1}|{sha_l1}|0|0|ok\n"
+        )
+        cmp = (
+            self._syncLines("MXY_SYNC|workspace|ABSENT|-|-|0|0|absent")
+            + f"MXY_SYNC|local|main|{sha_l2}|{sha_l2}|0|0|ok\n"
+        )
+        node_results = [
+            {
+                "node": "control",
+                "ssh_ok": True,
+                "rsync_ok": True,
+                "records": core.ClusterSyncer.parseProbeOutput("control", ctl),
+            },
+            {
+                "node": "compute",
+                "ssh_ok": True,
+                "rsync_ok": True,
+                "records": core.ClusterSyncer.parseProbeOutput("compute", cmp),
+            },
+        ]
+        parity = core.ClusterSyncer.checkShaParity(node_results, mode="pull")
+        self.assertFalse(parity["ok"])
+        self.assertEqual(parity["skewed_repos"], ["local"])
+
 
 if __name__ == "__main__":
     unittest.main()

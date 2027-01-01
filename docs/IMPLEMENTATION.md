@@ -56,6 +56,41 @@ personas:
    group permissions) and configure passwordless sudo via make -C agent
    sudo-nopasswd when unattended remote orchestration is required.
 
+### Farm Environment Bootstrap and Local Overlay Sync
+
+Two complementary cluster CLIs manage host Python environments and private
+overlay repositories over native accept-new OpenSSH:
+
+- **Entrypoint Mapping:** Git synchronization is exposed at all three layers
+  (make -C agent pull, magent pull, and python3 agent/bin/pull_sync.py). Farm
+  environment bootstrapping is currently invoked directly via python3
+  agent/bin/bootstrap_farm_env.py (no Make target or magent subcommand yet).
+- **When to Run bootstrap_farm_env.py:** Run once when migrating legacy
+  ~/repo and bin/.venv farm nodes onto PROJECTS_ROOT/.venv and config/init.sh,
+  when onboarding a new or rebuilt Linux node, or after adding a new sibling
+  project or m* CLI wrapper. It is a host-provisioning tool and is NOT part of
+  the day-to-day Meta(Agent) edit-and-test loop (pushcfg-control -> make pull
+  -> make apply).
+- **Transactional Bootstrap Procedure:** Audit all nodes first in safe
+  dry-run mode, then apply:
+  1. Run python3 agent/bin/bootstrap_farm_env.py --dry-run -v on control (or
+     pass --profile PATH on a Tier 0 laptop pointing to a copy of the Tier 2
+     farm profile.json, plus optional --nodes host1,host2 or --metaxy-root).
+  2. Run python3 agent/bin/bootstrap_farm_env.py --apply -v to verify or
+     install uv, save a one-time ~/.bashrc.pre-mxy backup, atomically replace
+     legacy source bin/.venv/bin/activate lines in ~/.bashrc with a managed
+     METAXY_ROOT export plus $METAXY_ROOT/config/init.sh sourcing block, and
+     execute make -C "$METAXY_ROOT" install-env && make -C "$METAXY_ROOT"
+     check-env remotely.
+- **Private Local Overlay Sparse-Checkout Sync:** Initialize the optional
+  private local overlay repository at METAXY_ROOT/local (falling back to
+  $HOME/workspace/src/projects/local or $HOME/local) across headless farm
+  nodes with cone sparse-checkout limited to config and agent directories via
+  python3 agent/bin/pull_sync.py --local-url REPO_URL --sparse-dirs
+  config,agent. Once cloned, routine make -C agent pull runs fast-forward the
+  overlay and enforce cross-node HEAD SHA parity automatically (pass
+  --skip-local to omit overlay checks).
+
 ### Headless Development and Stable-Tag Recovery
 
 - **Terminal SSH and Emacs TRAMP:** Perform cluster edits directly on nodes
@@ -75,10 +110,11 @@ personas:
    strategy non-interactively on control via magent topology --runners
    compute,spark1,spark2 --routing-strategy lexical_predictive followed by
    make -C agent sync-cluster.
-3. **Push Config and Enforce Git Parity:** Push local config overlays with
-   make -C agent pushcfg-control when edited on the laptop, then execute
-   make -C agent pull on control to fast-forward all cluster repositories and
-   verify cross-node SHA parity.
+3. **Push Config and Enforce Git Parity:** Push unpushed local config overlays
+   with make -C agent pushcfg-control when edited on the laptop, then execute
+   make -C agent pull on control to fast-forward all cluster repositories
+   (including any initialized private local overlay repo) and verify
+   cross-node SHA parity.
 4. **Reconcile Services and Storage Mesh:** Run make -C agent cluster-apply (or
    make -C agent wizard-cluster on initial turn-up) to update symlinks, render
    state/agent dotenvs, mount ClawDisk AutoFS/NFS shares, and reconcile

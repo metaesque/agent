@@ -5,6 +5,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 ## 1. Make Targets
 
 - **make -C agent no_default**
+- **make -C agent test** - Run Python (unittest) and JavaScript (node --test, skipped if node absent)
 - **make -C agent mc-update** - Pull latest Meta(Agent) main branch and reconcile local services
 - **make -C agent customize** - Configure routing strategy and host directories interactively
 - **make -C agent install-docker** - Install Docker Engine or OrbStack on the local host
@@ -16,9 +17,9 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent pushcfg-%** (pattern) - Rsync local METACLAW_CONFIG directory via HostPaths to host $*
 - **make -C agent pull** - Fast-forward Git repos, sync config, and verify cluster SHA parity
 - **make -C agent pullcfg** - Fetch remote node hardware JSON state into METACLAW_CONFIG
-- **make -C agent bootstrap** - Initialize provider symlinks and shared Docker network
-- **make -C agent network** - Create shared Docker bridge network if missing
-- **make -C agent clean-network** - Remove shared Docker bridge network
+- **make -C agent bootstrap** - Initialize provider symlinks and segmented Docker bridges
+- **make -C agent network** - Create segmented control, archive, and exec Docker bridge networks if missing
+- **make -C agent clean-network** - Remove segmented control, archive, and exec Docker bridge networks
 - **make -C agent __undock**
 - **make -C agent __undock_halt**
 - **make -C agent apply** - Reconcile running services and storage mesh on the local node
@@ -51,13 +52,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent cluster-verify-halt** - Verify workload halt across all cluster nodes
 - **make -C agent manifest** - Generate live tracked file manifest in state/agent
 - **make -C agent zip** - Package tracked Meta(Agent) files into tmp/metaclaw.zip
-- **make -C agent txt** - Pack tracked Meta(Agent) files into tmp/metaclaw.txt
-- **make -C agent core** - Pack METACLAW_CONFIG and software agents into tmp/metacore.txt
-- **make -C agent cw** - Pack workspace root Markdown and software agents into tmp/metacw.txt
-- **make -C agent wksp** - Pack OpenClaw persona workspace files into tmp/workspace.txt
 - **make -C agent wksplist** - Enumerate OpenClaw workspace files into state/agent/WORKSPACE.files
-- **make -C agent cfg** - Pack non-secret METACLAW_CONFIG files into tmp/config.txt
-- **make -C agent newcode**
 - **make -C agent spend-%** (pattern) - Report LiteLLM PostgreSQL API spend over last $* hours
 - **make -C agent jspend-%** (pattern) - Emit JSON LiteLLM PostgreSQL API spend over last $* hours
 - **make -C agent todo** - Validate service taxonomy completeness and show roadmap
@@ -67,7 +62,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent meta-down**
 - **make -C agent FORCE**
 - **make -C agent tst**
-- **Inherited (.Makefile.inherit):** help, test, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
+- **Inherited (.Makefile.inherit):** help, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
 
 ## 2. CLI Entrypoints (bin/)
 
@@ -86,6 +81,18 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --local-only
   - --json
   - --json-local
+
+### agent/bin/bootstrap_farm_env.py
+
+- **Summary:** Zero-CWD transactional farm uv, ~/.bashrc, and venv bootstrap CLI.
+- **Invoke:** python3 agent/bin/bootstrap_farm_env.py
+- **Options:**
+  - --dry-run - Audit remote nodes without mutating ~/.bashrc or installing uv.
+  - --apply - Install uv, back up/migrate ~/.bashrc, and run make install-env.
+  - --profile - Override path to cluster profile.json.
+  - --nodes - Comma-separated hostnames to target (default: all profile nodes).
+  - --metaxy-root - Override remote METAXY_ROOT path (default: $HOME/workspace/src/projects).
+  - -v, --verbose - Print per-node raw SSH stdout and stderr.
 
 ### agent/bin/browser.py
 
@@ -125,16 +132,17 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ### agent/bin/create_modelfile.py
 
-- **Summary:** Create a custom Ollama Modelfile wrapper for MetaClaw models.
+- **Summary:** Zero-CWD CLI to build and register custom Ollama Modelfile wrappers.
 - **Invoke:** python3 agent/bin/create_modelfile.py
 - **Options:**
-  - -b, --base-model BASE_MODEL - Original model name (e.g., llama4-scout-q4:109b)
-  - -n, --new-model NEW_MODEL - New custom model name (e.g., metaclaw-llama4-scout)
-  - -s, --system SYSTEM - Path to a text file containing the system prompt, or a raw string
-  - -t, --temperature TEMPERATURE - Temperature parameter override
-  - -c, --num-ctx NUM_CTX - Context window size override
-  - --stop STOP - Stop tokens (can be provided multiple times)
-  - --template TEMPLATE - Path to a text file containing a custom Jinja chat template
+  - -b, --base-model - Original model name (e.g., llama4-scout-q4:109b)
+  - -n, --new-model - New custom model name (e.g., metaclaw-llama4-scout)
+  - -s, --system - Path to a text file containing the system prompt, or a raw string
+  - -t, --temperature - Temperature parameter override
+  - -c, --num-ctx - Context window size override
+  - --stop - Stop tokens (can be provided multiple times)
+  - --template - Path to a text file containing a custom Jinja chat template
+  - --agent-root - Optional explicit override path to agent repository root.
 
 ### agent/bin/customize.py
 
@@ -212,13 +220,15 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 
 ### agent/bin/openclaw_releases.py
 
-- **Summary:** Parse OpenClaw GitHub releases via the GitHub REST API.
+- **Summary:** Zero-CWD OpenClaw GitHub releases analyzer writing into state/agent.
 - **Invoke:** python3 agent/bin/openclaw_releases.py
 - **Options:**
-  - -t, --term TERM (default: v2026.6.8) - Stopping version term (e.g., 'v2026.6.8'). Script stops once it reaches this version.
-  - -u, --until UNTIL - Optional upper-bound version term (e.g., 'v2026.10.3'). Skips releases newer than this version.
-  - --include-betas - Include beta and pre-release versions (excluded by default to save context tokens).
-  - -b, --breaking - Filter output to Breaking changes and MetaClaw-relevant architectural changes only.
+  - -t, --term - Stopping version term (e.g., 'v2026.6.8').
+  - -u, --until - Optional upper-bound version term skipping newer releases.
+  - --include-betas - Include beta and pre-release versions.
+  - -b, --breaking - Filter output to Breaking and MetaClaw-relevant changes only.
+  - -o, --output - Output Markdown path (defaults to state/agent/openclaw_releases.md).
+  - --agent-root - Optional explicit override path to agent repository root.
 
 ### agent/bin/openclaw_test.py
 
@@ -243,7 +253,9 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **Summary:** Zero-CWD viewer for OpenClaw Gateway per-agent JSONL session transcripts.
 - **Invoke:** python3 agent/bin/parse_prompts_gem.py
 - **Options:**
-  - AGENT_NAME - Agent persona slug under OpenClaw gateway config.
+  - agent_name - Agent persona slug under OpenClaw gateway config.
+  - --agent-root - Optional explicit override path to agent repository root.
+  - --state-dir - Optional explicit OpenClaw state directory override.
 
 ### agent/bin/postgres_analysis.py
 
@@ -271,6 +283,9 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
   - --hard - Force git reset --hard to origin branch on each node.
   - --dry-run - Probe cluster worktrees without pulling or running rsync.
   - --skip-config - Skip rsyncing METACLAW_CONFIG directory to remote nodes.
+  - --local-url - Git URL for private local overlay repo (sparse-clones if absent).
+  - --sparse-dirs - Comma-separated sparse-checkout dirs for local overlay clones.
+  - --skip-local - Skip local overlay repository probing and synchronization.
   - -v, --verbose - Print per-node raw SSH, Git, and rsync command output.
 
 ### agent/bin/sync_cluster.py

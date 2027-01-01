@@ -10,12 +10,12 @@ services:
       - CRAWL4AI_API_TOKEN=${CRAWL4AI_API_TOKEN:-}
       - MAX_CONCURRENT_TASKS=${MAX_CONCURRENT_TASKS:-5}
       - OPENAI_BASE_URL=http://active-proxy:4000/v1
-      - OPENAI_API_KEY=${ACTIVE_PROXY_KEY}
+      - OPENAI_API_KEY=${CRAWL4AI_LLM_API_KEY:-}
     volumes:
       - /dev/shm:/dev/shm
       - ${EXTERNAL_DRIVE_PATH}/crawl4ai-data:/root/.crawl4ai
     networks:
-      openclaw-network:
+      openclaw-exec:
         aliases:
           - active-fetcher
     healthcheck:
@@ -26,6 +26,6 @@ services:
       start_period: 40s
 
 networks:
-  openclaw-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-exec:
+    name: ${NETWORK_EXEC:-openclaw-exec}
     external: true

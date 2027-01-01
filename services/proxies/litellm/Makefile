@@ -19,7 +19,7 @@ RESTART_DEPS = $(PROXY_CONFIG_DEPS)
 
 $(STATE_RECREATE_STAMP): $(PROXY_CONFIG_DEPS)
 
-.PHONY: newcode test router.json cost-map
+.PHONY: test router.json cost-map
 
 pre-up: $(ROUTER_JSON) $(COST_MAP_JSON)
 
@@ -53,9 +53,6 @@ post-check-status:
 	if grep -q "CONNECTION_FAILED" verification.log; then echo "FATAL: Web Server Health check failed."; exit 1; fi; \
 	if ! grep -q "simple-model" verification.log; then echo "FATAL: Model Inventory check failed."; exit 1; fi; \
 	$(PYTHON_BIN) $(FRAMEWORK_ROOT)/bin/highlight.py verification.log "200" "simple-model" "medium-model"
-
-newcode:
-	@$(PYTHON_BIN) "$(FRAMEWORK_ROOT)/bin/newcode.py" "$(SERVICE_SRC_DIR)/input"
 
 test:
 	@echo "ACTIVE_PROXY_KEY is configured."

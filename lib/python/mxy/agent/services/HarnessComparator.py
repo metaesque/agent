@@ -30,7 +30,7 @@ class HarnessComparator:
     """Runs declarative eval cases across 2..N providers in cloned sandboxes."""
 
     DEFAULT_CONTENDERS: Tuple[str, str] = (
-        "local_farm:complex-model",
+        "local_farm:medium-model",
         "agy@medium",
     )
     DEFAULT_CASE: str = "micro_banner"
@@ -637,10 +637,10 @@ class HarnessComparator:
             "",
             cls.formatComparisonTable(results, max_width=max_width),
         ]
-        if not report.get("cleaned_up") and len(results) >= 2:
+        if not report.get("cleaned_up") and results:
             lines.append("")
             for item in results:
                 lines.append(f"  {item['label']:<24} -> {item['clone_dir']}")
                 if item.get("error"):
-                    lines.append(f"    error: {str(item['error'])[:160]}")
+                    lines.append(f"    error: {str(item['error'])[:220]}")
         return "\n".join(lines)

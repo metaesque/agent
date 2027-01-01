@@ -135,8 +135,11 @@ class TestHarnessComparator(unittest.TestCase):
         return projects_root, state_agent
 
     def test_parseContenderSpec(self) -> None:
-        """Parse provider, model, effort, and custom label syntax cleanly."""
+        """Parse provider, model, effort, and default fast ReAct contenders."""
         cls = services.HarnessComparator
+        self.assertEqual(
+            cls.DEFAULT_CONTENDERS, ("local_farm:medium-model", "agy@medium")
+        )
         farm = cls.parseContenderSpec("spark=local_farm:complex-model", index=1)
         self.assertEqual(farm["label"], "spark")
         self.assertEqual(farm["provider"], "local_farm")

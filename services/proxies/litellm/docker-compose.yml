@@ -29,11 +29,17 @@ services:
       timeout: 5s
       retries: 5
     networks:
-      shared-network:
+      openclaw-control:
+        aliases:
+          - active-proxy
+      openclaw-exec:
         aliases:
           - active-proxy
 
 networks:
-  shared-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-control:
+    name: ${NETWORK_CONTROL:-openclaw-control}
+    external: true
+  openclaw-exec:
+    name: ${NETWORK_EXEC:-openclaw-exec}
     external: true

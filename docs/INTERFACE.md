@@ -6,7 +6,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
 ## 1. CLI Entrypoints (bin/)
 
 - See agent/docs/CLI.md and WORKSPACE_CLI.md for CLI flags, subcommands, and Make targets.
-- Entrypoints (28): audit_conduits.py, browser.py, cluster_exec.py, cluster_setup.py, cluster_status.py, compile_md.py, create_modelfile.py, customize.py, env_instantiate.py, fetch_arena.py, fetch_hardware_state.py, gateway-logs.py, highlight.py, litellm_test.py, magent.py, node_setup.py, openclaw_releases.py, openclaw_test.py, orchestrate.py, parse_prompts_gem.py, postgres_analysis.py, profile_ssd_clusters.py, pull_sync.py, sync_cluster.py, sysprofile.py, todo.py, verify_shutdown.py, wizard_cluster.py
+- Entrypoints (29): audit_conduits.py, bootstrap_farm_env.py, browser.py, cluster_exec.py, cluster_setup.py, cluster_status.py, compile_md.py, create_modelfile.py, customize.py, env_instantiate.py, fetch_arena.py, fetch_hardware_state.py, gateway-logs.py, highlight.py, litellm_test.py, magent.py, node_setup.py, openclaw_releases.py, openclaw_test.py, orchestrate.py, parse_prompts_gem.py, postgres_analysis.py, profile_ssd_clusters.py, pull_sync.py, sync_cluster.py, sysprofile.py, todo.py, verify_shutdown.py, wizard_cluster.py
 
 ## 2. Python Library Classes (lib/python/mxy/)
 
@@ -28,24 +28,25 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - dispatchScript(self, subcommand: str, forwarded: Sequence[str]) -> int - Execute a sibling agent/bin script via subprocess without sys.argv drift.
   - run(self, argv: Optional[Sequence[str]] = None) -> int - Parse argv, dispatch requested magent subcommand, and return exit code.
 
-### agent/lib/python/mxy/agent/core/ClusterRepoPlan.py (277 lines, 10,672 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterRepoPlan.py))
+### agent/lib/python/mxy/agent/core/ClusterRepoPlan.py (412 lines, 16,135 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterRepoPlan.py))
 
 - Summary: Zero-CWD cluster repository discovery, probe script, and OpenSSH builder.
 - WMC Imports: mxy.core (platform)
 - Class ClusterRepoPlan - Resolves multi-repo cluster sync targets and accept-new SSH commands.
   - __init__(self, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> None - Bind agent root and environment mapping for repo plan resolution.
   - loadRepoSpecs(self) -> List[Dict[str, str]] - Load sibling repo definitions from PROJECTS_ROOT/config/repos.json.
-  - repoIds(self, include_workspace: bool = True) -> List[str] - Return ordered repository labels starting with optional workspace.
+  - repoIds(self, include_workspace: bool = True, include_local: bool = True) -> List[str] - Return ordered repository labels with optional workspace and local.
   - sshBaseCmd(cls, user: str, ip_addr: str, ssh_key: Optional[str] = None) -> List[str] - Build non-interactive OpenSSH argv using accept-new host key check.
   - rsyncSshCmd(cls, ssh_key: Optional[str] = None) -> str - Build quoted OpenSSH transport string for rsync -e.
   - buildRsyncCmd(cls, local_cfg: Path, user: str, ip_addr: str, ssh_key: Optional[str] = None) -> List[str] - Build rsync argv syncing local METACLAW_CONFIG to a remote host.
-  - localSpecs(self) -> List[Tuple[str, Path]] - Resolve deduplicated local (label, Path) tuples for all repos.
-  - remoteSpecs(self) -> List[Tuple[str, str]] - Build remote POSIX shell REPO_DIR assignments for all repos.
+  - localSpecs(self, include_local: bool = True) -> List[Tuple[str, Path]] - Resolve deduplicated local (label, Path) tuples for all repos.
+  - remoteSpecs(self, include_local: bool = True) -> List[Tuple[str, str]] - Build remote POSIX shell REPO_DIR assignments for all repos.
   - buildGitProbeCmd(cls, label: str, dir_expr: str, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False) -> str - Build POSIX sh subshell inspecting or fast-forwarding one worktree.
-  - buildLocalScript(self, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, probe_builder: Optional[Callable[..., str]] = None) -> str - Build combined local probe/sync shell script across all repos.
-  - buildRemoteScript(self, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, probe_builder: Optional[Callable[..., str]] = None) -> str - Build combined remote probe/sync shell script across all repos.
+  - buildLocalOverlayCmd(cls, dir_expr: str, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, local_url: Optional[str] = None, sparse_dirs: Sequence[str] = DEFAULT_SPARSE_DIRS) -> str - Build POSIX sh subshell cloning (sparse) or syncing the local overlay.
+  - buildLocalScript(self, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, probe_builder: Optional[Callable[..., str]] = None, include_local: bool = True, local_url: Optional[str] = None, sparse_dirs: Sequence[str] = DEFAULT_SPARSE_DIRS) -> str - Build combined local probe/sync shell script across all repos.
+  - buildRemoteScript(self, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, probe_builder: Optional[Callable[..., str]] = None, include_local: bool = True, local_url: Optional[str] = None, sparse_dirs: Sequence[str] = DEFAULT_SPARSE_DIRS) -> str - Build combined remote probe/sync shell script across all repos.
 
-### agent/lib/python/mxy/agent/core/ClusterSyncer.py (536 lines, 22,364 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterSyncer.py))
+### agent/lib/python/mxy/agent/core/ClusterSyncer.py (573 lines, 24,049 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestClusterSyncer.py))
 
 - Summary: Zero-CWD distributed cluster Git fast-forward sync and SHA parity gate.
 - WMC Imports: mxy.core (log, platform)
@@ -55,11 +56,11 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - loadProfile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Read and validate cluster profile dictionary from state or legacy.
   - buildGitProbeCmd(cls, label: str, dir_expr: str, mode: str = 'status', force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False) -> str - Build POSIX sh subshell inspecting or fast-forwarding one worktree.
   - parseProbeOutput(cls, node_name: str, stdout_text: str) -> List[Dict[str, Any]] - Parse MXY_SYNC structured telemetry lines from node shell stdout.
-  - probeNodeRepos(self, node: Mapping[str, Any], mode: str = 'status', ssh_key: Optional[str] = None, local_cfg: Optional[Path] = None, force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, verbose: bool = False) -> Dict[str, Any] - Execute Git status or fast-forward pull across one local or remote node.
+  - probeNodeRepos(self, node: Mapping[str, Any], mode: str = 'status', ssh_key: Optional[str] = None, local_cfg: Optional[Path] = None, force_hard: bool = False, dry_run: bool = False, fetch_remote: bool = False, verbose: bool = False, include_local: bool = True, local_url: Optional[str] = None, sparse_dirs: Sequence[str] = ClusterRepoPlan.DEFAULT_SPARSE_DIRS) -> Dict[str, Any] - Execute Git status or fast-forward pull across one local or remote node.
   - checkShaParity(cls, node_results: Sequence[Mapping[str, Any]], mode: str = 'status', repo_order: Optional[Sequence[str]] = None) -> Dict[str, Any] - Evaluate cross-cluster HEAD SHA parity, SSH health, and pull outcomes.
   - renderSummaryTable(cls, parity: Mapping[str, Any], title: str = 'Meta(Agent) Cluster Git Parity') -> str - Render aligned 80-column TextTable summarizing cluster repository parity.
-  - syncCluster(self, profile_path: Optional[str | Path] = None, force_hard: bool = False, dry_run: bool = False, skip_config: bool = False, verbose: bool = False) -> Dict[str, Any] - Fast-forward cluster Git worktrees, rsync config, and enforce SHA parity.
-  - statusCluster(self, profile_path: Optional[str | Path] = None, fetch_remote: bool = False, show_services: bool = False, verbose: bool = False) -> Dict[str, Any] - Verify cross-node Git SHA parity and optionally run service diagnostics.
+  - syncCluster(self, profile_path: Optional[str | Path] = None, force_hard: bool = False, dry_run: bool = False, skip_config: bool = False, verbose: bool = False, local_url: Optional[str] = None, sparse_dirs: Sequence[str] = ClusterRepoPlan.DEFAULT_SPARSE_DIRS, skip_local: bool = False) -> Dict[str, Any] - Fast-forward cluster Git worktrees, rsync config, and enforce SHA parity.
+  - statusCluster(self, profile_path: Optional[str | Path] = None, fetch_remote: bool = False, show_services: bool = False, verbose: bool = False, skip_local: bool = False) -> Dict[str, Any] - Verify cross-node Git SHA parity and optionally run service diagnostics.
 
 ### agent/lib/python/mxy/agent/core/EnvInstantiator.py (304 lines, 11,245 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestEnvInstantiator.py))
 
@@ -72,7 +73,22 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - instantiateDir(self, target_dir: Optional[str | Path] = None, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Render or tear down state/agent dotenv from target_dir/.env.template.
   - instantiateAll(self, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Instantiate or tear down root and active service .env files.
 
-### agent/lib/python/mxy/agent/core/HostPaths.py (318 lines, 12,512 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestHostPaths.py))
+### agent/lib/python/mxy/agent/core/FarmEnvBootstrapper.py (417 lines, 16,716 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestFarmEnvBootstrapper.py))
+
+- Summary: Zero-CWD transactional farm uv, bashrc, and workspace venv bootstrapper.
+- WMC Imports: mxy.core (log, platform)
+- Class FarmEnvBootstrapper - Bootstraps uv, ~/.bashrc METAXY_ROOT init, and venvs across farm nodes.
+  - __init__(self, agent_root: Optional[str | Path] = None, hostname: Optional[str] = None, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, runner: Optional[SubprocessRunner] = None, stream: Optional[TextIO] = None) -> None - Bind agent root, host identity, output stream, and subprocess seam.
+  - resolveSshKey(self) -> Optional[str] - Return optional deployment SSH private key path when present on disk.
+  - loadProfile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Read and validate cluster profile dictionary from state or legacy.
+  - filterNodes(nodes: Sequence[Mapping[str, Any]], selected: Optional[Sequence[str]] = None) -> List[Dict[str, Any]] - Filter cluster nodes by optional case-insensitive short hostname.
+  - buildRemoteScript(cls, node_name: str, apply: bool = False, metaxy_root_expr: Optional[str] = None) -> str - Build self-contained POSIX sh bootstrap script emitting MXY_BOOT.
+  - parseTelemetry(cls, node_name: str, stdout_text: str) -> Optional[Dict[str, str]] - Parse trailing MXY_BOOT telemetry record from remote shell stdout.
+  - bootstrapNode(self, node: Mapping[str, Any], apply: bool = False, ssh_key: Optional[str] = None, metaxy_root_expr: Optional[str] = None, verbose: bool = False) -> Dict[str, Any] - Execute dry-run audit or transactional bootstrap on one cluster node.
+  - renderSummaryTable(cls, report: Mapping[str, Any], title: str = 'Meta(Agent) Farm Environment Bootstrap') -> str - Render aligned 80-column TextTable summarizing bootstrap outcomes.
+  - bootstrapCluster(self, profile_path: Optional[str | Path] = None, apply: bool = False, nodes_filter: Optional[Sequence[str]] = None, metaxy_root_expr: Optional[str] = None, verbose: bool = False) -> Dict[str, Any] - Run dry-run audit or transactional bootstrap across cluster nodes.
+
+### agent/lib/python/mxy/agent/core/HostPaths.py (376 lines, 14,592 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestHostPaths.py))
 
 - Summary: Zero-CWD path resolution across nested PROJECTS_ROOT and legacy layouts.
 - Class HostPaths - Resolves zero-CWD MetaClaw umbrella, workspace, config, and state paths.
@@ -82,6 +98,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveProjectsDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve PROJECTS_ROOT containing metaxy core and sibling repositories.
   - resolveWorkspace(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve METACLAW_WORKSPACE directory without symlink parent drift.
   - resolveConfigDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve METACLAW_CONFIG directory preferring local overlays over config.
+  - resolveLocalOverlayDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve private local overlay repo preferring METAXY_ROOT/local.
   - resolveExternalDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve EXTERNAL_DRIVE_PATH storage directory under METACLAW_PARENT.
   - resolveSecretsDir(cls, home_dir: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve isolated 0700 host secrets directory outside workspace mounts.
   - resolveStateDir(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve mutable runtime state directory outside git worktrees.
@@ -89,6 +106,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - resolveTargetStateDir(cls, target_dir: Optional[str | Path] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Map agent root or provider directory to its state/agent mirror path.
   - resolveProfilePath(cls, agent_root: Optional[str | Path] = None, profile_path: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve cluster profile.json in state/agent with legacy fallback.
   - resolveAutoPwd(cls, target_dir: str | Path, explicit_default: Optional[str] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> Path - Resolve AUTO_PWD template placeholders relative to parent or service dir.
+  - resolveTsdbUrl(cls, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None) -> str - Resolve VictoriaMetrics base URL from env or state dotenv files.
 
 ### agent/lib/python/mxy/agent/core/NodeOrchestrator.py (440 lines, 18,011 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestNodeOrchestrator.py))
 
@@ -242,7 +260,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - async discoverStrips(self, devices: Mapping[str, Any]) -> Dict[str, Any] - Resolve Kasa strips via ARP cache, static IP, broadcast, and sweep.
   - async exportMetrics(self) -> List[str] - Poll Kasa HS300 strips on control plane and emit Influx power lines.
 
-### agent/lib/python/mxy/agent/services/GatewayConfigPatcher.py (551 lines, 21,839 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestGatewayConfigPatcher.py))
+### agent/lib/python/mxy/agent/services/GatewayConfigPatcher.py (606 lines, 23,621 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestGatewayConfigPatcher.py))
 
 - Summary: Zero-CWD OpenClaw gateway config, plugin, and scratch state patcher.
 - WMC Imports: mxy.agent (core)
@@ -258,7 +276,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - scrubLegacyPluginPaths(cls, data: MutableMapping[str, Any], settings: Mapping[str, str]) -> None - Remove obsolete openclaw.config.js load paths from plugins.load.
   - patch(self, config_dir: Optional[str | Path] = None) -> Dict[str, Any] - Patch evacuated OpenClaw config, state plugins, and scratch dirs.
 
-### agent/lib/python/mxy/agent/services/HarnessComparator.py (646 lines, 26,055 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessComparator.py))
+### agent/lib/python/mxy/agent/services/HarnessComparator.py (646 lines, 26,044 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessComparator.py))
 
 - Summary: Side-by-side multi-provider harness evaluator in isolated project clones.
 - WMC Imports: mxy.agent (core), mxy.core (log, platform)
@@ -318,6 +336,30 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - status(self) -> str - Return operational status string across Docker or bare-metal runners.
   - isRunning(self) -> bool - Return True when the underlying container or process is running.
   - logs(self, tail: int = 50) -> str - Retrieve the trailing N log lines from Docker or bare-metal log file.
+
+### agent/lib/python/mxy/agent/services/VllmPuller.py (613 lines, 23,467 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestVllmPuller.py))
+
+- Summary: Zero-CWD Docker layer and Hugging Face shard puller for distributed vLLM.
+- WMC Imports: mxy.agent (core)
+- Class _UnixDockerConnection(http.client.HTTPConnection) - HTTPConnection speaking over the local /var/run/docker.sock UNIX socket.
+  - __init__(self, sock_path: str = '/var/run/docker.sock', timeout: int = 3600) -> None - Bind UNIX domain socket path and stream timeout.
+  - connect(self) -> None - Open AF_UNIX stream connection to the local Docker daemon.
+- Class _CrossHostAuthRedirect(urllib.request.HTTPRedirectHandler) - Strip Authorization headers when Hugging Face redirects to S3/CDN hosts.
+  - redirect_request(self, req, fp, code, msg, headers, newurl) - Build redirected request without leaking HF Bearer tokens to CDN.
+- Class VllmPuller - Stages vLLM Docker images and Hugging Face shards with peer sync.
+  - __init__(self, agent_root: Optional[Path] = None, environ: Optional[Mapping[str, str]] = None, stream: Optional[Any] = None) -> None - Initialize puller anchored to agent_root with optional env/stream.
+  - formatBytes(num_bytes: float) -> str - Format a raw byte count into human-readable KB, MB, or GB units.
+  - formatEta(seconds: float) -> str - Format remaining seconds into compact h/m/s ETA notation.
+  - parseImageRef(image_ref: str) -> Tuple[str, str] - Split a Docker image reference into repository and tag components.
+  - loadConfig(self) -> Dict[str, str] - Merge process env, state/agent dotenvs, and vLLM SecretStore.
+  - formatShellEnv(cls, cfg: Mapping[str, str]) -> str - Emit POSIX sh export statements with shell-quoted values.
+  - parseDockerEvent(cls, evt: Mapping[str, Any], layers: Dict[str, Dict[str, Any]], now: float) -> Optional[str] - Update per-layer byte state from a Docker JSON event.
+  - pullDockerImage(self, image_ref: str, sock_path: str = '/var/run/docker.sock', log_interval: float = 3.0) -> None - Pull image_ref via Docker socket API with per-layer throughput logs.
+  - discoverPeerRoots(cls, cluster_root: Path = Path('/mnt/cluster')) -> List[Path] - Discover peer hub_local shard roots under /mnt/cluster/ext first.
+  - copyFromPeerCache(self, repo_id: str, dest_dir: Path, peer_roots: Sequence[Path], log_interval: float = 2.0) -> bool - Mirror a completed peer snapshot over ClawDisk with MB/s logs.
+  - fetchHfManifest(self, repo_id: str, token: str = '') -> Tuple[str, List[Tuple[str, int]]] - Fetch commit SHA and per-file byte sizes from Hugging Face Hub API.
+  - pullHfModel(self, repo_id: str, hf_root: Path, token: str = '', peer_roots: Optional[Sequence[Path]] = None, log_interval: float = 3.0) -> Path - Stage repo_id under hf_root/hub_local via local, peer, or WAN.
+  - stageAll(self, image_only: bool = False, models_only: bool = False, interval: float = 3.0) -> int - Stage configured vLLM container image and Hugging Face shards.
 
 ### agent/lib/python/mxy/agent/taxonomy/ClusterPlanner.py (299 lines, 10,975 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestClusterPlanner.py))
 

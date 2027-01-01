@@ -26,7 +26,7 @@ class ClusterSyncer:
     """Synchronizes cluster Git worktrees and verifies cross-node SHA parity."""
 
     REQUIRED_REPOS: tuple[str, ...] = ("metaxy", "agent")
-    ALL_REPOS: tuple[str, ...] = ("workspace", "metaxy", "agent")
+    ALL_REPOS: tuple[str, ...] = ("workspace", "metaxy", "agent", "local")
     RECORD_PREFIX: str = "MXY_SYNC|"
     SHA_WIDTH: int = 7
 
@@ -102,6 +102,19 @@ class ClusterSyncer:
             return str(exp_path) if exp_path.is_file() else None
         key_path = self.home_dir / ".ssh" / "id_ed25519_metaesque"
         return str(key_path) if key_path.is_file() else None
+
+    def _resolveLocalOriginUrl(self) -> Optional[str]:
+        """Infer origin remote URL from local overlay worktree when present."""
+        local_dir = HostPaths.resolveLocalOverlayDir(
+            self.agent_root, environ=self.environ
+        )
+        if not (local_dir / ".git").exists():
+            return None
+        res = self._runner(
+            ["git", "-C", str(local_dir), "remote", "get-url", "origin"], 15
+        )
+        url = (res.stdout or "").strip()
+        return url if (res.returncode == 0 and url) else None
 
     def loadProfile(
         self, profile_path: Optional[str | Path] = None
@@ -198,6 +211,9 @@ class ClusterSyncer:
         dry_run: bool = False,
         fetch_remote: bool = False,
         verbose: bool = False,
+        include_local: bool = True,
+        local_url: Optional[str] = None,
+        sparse_dirs: Sequence[str] = ClusterRepoPlan.DEFAULT_SPARSE_DIRS,
     ) -> Dict[str, Any]:
         """Execute Git status or fast-forward pull across one local or remote node."""
         node_name = str(node.get("hostname") or "unknown")
@@ -212,11 +228,15 @@ class ClusterSyncer:
             }
         script = (
             self.repo_plan.buildLocalScript(
-                mode, force_hard, dry_run, fetch_remote, self.buildGitProbeCmd
+                mode, force_hard, dry_run, fetch_remote, self.buildGitProbeCmd,
+                include_local=include_local, local_url=local_url,
+                sparse_dirs=sparse_dirs,
             )
             if is_local
             else self.repo_plan.buildRemoteScript(
-                mode, force_hard, dry_run, fetch_remote, self.buildGitProbeCmd
+                mode, force_hard, dry_run, fetch_remote, self.buildGitProbeCmd,
+                include_local=include_local, local_url=local_url,
+                sparse_dirs=sparse_dirs,
             )
         )
         cmd = (
@@ -373,7 +393,7 @@ class ClusterSyncer:
         state_map = {
             "ssh_err": "SSH_ERR", "cd_err": "PATH_ERR", "absent": "MISSING",
             "pull_err": "PULL_ERR", "skipped_dirty": "SKIP:DIRTY",
-            "skipped_detached": "SKIP:DETACH",
+            "skipped_detached": "SKIP:DETACH", "dry_clone": "DRY_CLONE",
         }
         if act in state_map:
             state = state_map[act]
@@ -381,6 +401,8 @@ class ClusterSyncer:
             state = "RSYNC_ERR"
         elif repo in skewed_repos:
             state = "SHA_SKEW"
+        elif act == "cloned":
+            state = f"CLONED (u:{untrk})" if untrk > 0 else "CLONED"
         elif act == "reset":
             state = f"RESET (u:{untrk})" if untrk > 0 else "RESET"
         elif act == "updated":
@@ -476,6 +498,9 @@ class ClusterSyncer:
         dry_run: bool = False,
         skip_config: bool = False,
         verbose: bool = False,
+        local_url: Optional[str] = None,
+        sparse_dirs: Sequence[str] = ClusterRepoPlan.DEFAULT_SPARSE_DIRS,
+        skip_local: bool = False,
     ) -> Dict[str, Any]:
         """Fast-forward cluster Git worktrees, rsync config, and enforce SHA parity."""
         nodes = list(self.loadProfile(profile_path).get("nodes") or [])
@@ -485,15 +510,23 @@ class ClusterSyncer:
             if skip_config
             else HostPaths.resolveConfigDir(self.agent_root, environ=self.environ)
         )
+        include_local = not skip_local
+        resolved_url = (
+            str(local_url or "").strip()
+            or (self._resolveLocalOriginUrl() if include_local else None)
+        )
         node_results = [
             self.probeNodeRepos(
                 node, mode="pull", ssh_key=ssh_key, local_cfg=local_cfg,
                 force_hard=force_hard, dry_run=dry_run, verbose=verbose,
+                include_local=include_local, local_url=resolved_url,
+                sparse_dirs=sparse_dirs,
             )
             for node in nodes
         ]
         parity = self.checkShaParity(
-            node_results, mode="pull", repo_order=self.repo_plan.repoIds()
+            node_results, mode="pull",
+            repo_order=self.repo_plan.repoIds(include_local=include_local),
         )
         label = "pull --dry-run" if dry_run else ("pull --hard" if force_hard else "pull")
         rendered = self.renderSummaryTable(
@@ -509,19 +542,23 @@ class ClusterSyncer:
         fetch_remote: bool = False,
         show_services: bool = False,
         verbose: bool = False,
+        skip_local: bool = False,
     ) -> Dict[str, Any]:
         """Verify cross-node Git SHA parity and optionally run service diagnostics."""
         nodes = list(self.loadProfile(profile_path).get("nodes") or [])
         ssh_key = self.resolveSshKey()
+        include_local = not skip_local
         node_results = [
             self.probeNodeRepos(
                 node, mode="status", ssh_key=ssh_key,
                 fetch_remote=fetch_remote, verbose=verbose,
+                include_local=include_local,
             )
             for node in nodes
         ]
         parity = self.checkShaParity(
-            node_results, mode="status", repo_order=self.repo_plan.repoIds()
+            node_results, mode="status",
+            repo_order=self.repo_plan.repoIds(include_local=include_local),
         )
         if (show_services or verbose) and not all(
             self._runNodeStatus(node, ssh_key) for node in nodes

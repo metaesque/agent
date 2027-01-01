@@ -62,25 +62,37 @@ class HostPaths:
         agent_root: Path,
         environ: Optional[Mapping[str, str]] = None,
     ) -> Dict[str, str]:
-        """Parse KEY=VALUE lines from state/agent/.env or legacy agent_root/.env."""
-        state_env = cls.resolveAgentStateDir(agent_root, environ=environ) / ".env"
-        env_path = state_env if state_env.is_file() else (agent_root / ".env")
+        """Parse KEY=VALUE lines from state .env, .env.cluster, or root .env."""
+        state_dir = cls.resolveAgentStateDir(agent_root, environ=environ)
+        candidates = (
+            state_dir / ".env",
+            state_dir / ".env.cluster",
+            agent_root / ".env",
+        )
         parsed: Dict[str, str] = {}
-        if not env_path.is_file():
-            return parsed
-        try:
-            lines = env_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return parsed
-        for raw_line in lines:
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
+        for env_path in candidates:
+            if not env_path.is_file():
                 continue
-            key, val = line.split("=", 1)
-            clean_key = key.strip()
-            clean_val = val.strip().strip("\"'")
-            if clean_key and clean_val and not clean_val.startswith(cls.PLACEHOLDER_PREFIX):
-                parsed[clean_key] = clean_val
+            try:
+                lines = env_path.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+            except OSError:
+                continue
+            for raw_line in lines:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                clean_key = key.strip()
+                clean_val = val.strip().strip("\"'")
+                if (
+                    clean_key
+                    and clean_val
+                    and clean_key not in parsed
+                    and not clean_val.startswith(cls.PLACEHOLDER_PREFIX)
+                ):
+                    parsed[clean_key] = clean_val
         return parsed
 
     @classmethod
@@ -185,6 +197,27 @@ class HostPaths:
         if parent_local.is_dir():
             return parent_local
         return parent_dir / "config"
+
+    @classmethod
+    def resolveLocalOverlayDir(
+        cls,
+        agent_root: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> Path:
+        """Resolve private local overlay repo preferring METAXY_ROOT/local."""
+        env = environ if environ is not None else os.environ
+        raw_mxy = str(env.get("METAXY_ROOT") or "").strip().strip("\"'")
+        if raw_mxy and not raw_mxy.startswith(cls.PLACEHOLDER_PREFIX):
+            return (Path(raw_mxy).expanduser().resolve() / "local")
+        ar = (
+            Path(agent_root).expanduser().resolve()
+            if agent_root is not None
+            else cls.inferAgentRoot(environ=environ)
+        )
+        proj_local = cls.resolveProjectsDir(ar, environ=environ) / "local"
+        if (proj_local / ".git").exists():
+            return proj_local.resolve()
+        return cls.resolveParentDir(ar, environ=environ) / "local"
 
     @classmethod
     def resolveExternalDir(
@@ -316,3 +349,28 @@ class HostPaths:
                 return cls.resolveWorkspace(ar, environ=environ)
             return (cls.resolveParentDir(ar, environ=environ) / rel).resolve()
         return (cur / explicit_default).resolve()
+
+    @classmethod
+    def resolveTsdbUrl(
+        cls,
+        agent_root: Optional[str | Path] = None,
+        environ: Optional[Mapping[str, str]] = None,
+    ) -> str:
+        """Resolve VictoriaMetrics base URL from env or state dotenv files."""
+        ar = (
+            Path(agent_root).expanduser().resolve()
+            if agent_root is not None
+            else cls.inferAgentRoot(environ=environ)
+        )
+        direct_url = cls._lookupSetting("VICTORIAMETRICS_URL", ar, environ=environ)
+        if direct_url:
+            return direct_url.rstrip("/")
+        host = (
+            cls._lookupSetting("ACTIVE_TSDB_HOST", ar, environ=environ)
+            or "127.0.0.1"
+        )
+        port = (
+            cls._lookupSetting("VICTORIAMETRICS_PORT", ar, environ=environ)
+            or "8428"
+        )
+        return f"http://{host}:{port}"

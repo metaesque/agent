@@ -40,9 +40,13 @@ wrapper magent, reserved local BorgWebServer port 7713).
 
 ## 2. Three-Tier Configuration, Secret, and State Isolation
 
-1. **Static Non-Secret Overlays (METACLAW_CONFIG):** Hardware asset JSON files,
-   custom utterance sets, private Grafana dashboards, and secrets.age live in
-   METACLAW_CONFIG, synced across nodes without exposing workspace memories.
+1. **Static Non-Secret Overlays (METACLAW_CONFIG and Local Overlay Repo):**
+   Hardware asset JSON files, custom utterance sets, private Grafana
+   dashboards, and secrets.age live in METACLAW_CONFIG, synced across nodes
+   without exposing workspace memories. An optional private local Git overlay
+   at METAXY_ROOT/local (falling back to METACLAW_PARENT/local) can be
+   sparse-checked out onto headless farm nodes (config and agent directories
+   only) and fast-forwarded alongside workspace repos by ClusterSyncer.
 2. **Isolated Mode 0600 SecretStore:** Raw API keys, proxy master keys, and
    generated PostgreSQL/Redis passwords live outside workspace mounts in mode
    0700 ~/.config/mxy/agent/secrets/ as mode 0600 per-scope JSON files with
@@ -189,11 +193,11 @@ wrapper magent, reserved local BorgWebServer port 7713).
 
 - **mxy.agent Subpackages (1:1 Seatbelt Tests):** mxy.agent.core (HostPaths,
   SecretStore, EnvInstantiator, RunnerEnvSeeder, NodeOrchestrator,
-  ClusterRepoPlan, ClusterSyncer, AgentCli), mxy.agent.hardware (Device,
-  ComputeNode, HardwareRegistry, ClawDiskManager, ConduitProber,
-  ConduitAuditor, KasaTelemetry), mxy.agent.taxonomy (ServiceCatalog,
-  ClusterPlanner, DocCompiler), and mxy.agent.services (ServiceProbe,
-  GatewayConfigPatcher, LitellmRuntimePatcher, HarnessService,
+  ClusterRepoPlan, ClusterSyncer, FarmEnvBootstrapper, AgentCli),
+  mxy.agent.hardware (Device, ComputeNode, HardwareRegistry, ClawDiskManager,
+  ConduitProber, ConduitAuditor, KasaTelemetry), mxy.agent.taxonomy
+  (ServiceCatalog, ClusterPlanner, DocCompiler), and mxy.agent.services
+  (ServiceProbe, GatewayConfigPatcher, LitellmRuntimePatcher, HarnessService,
   HarnessComparator).
 - **Split Makefiles:** agent/Makefile includes ../.Makefile.inherit while all
   service Makefiles include services/.Makefile.service without legacy -include

@@ -23,9 +23,9 @@ services:
       timeout: 5s
       retries: 3
     networks:
-      - openclaw-network
+      - openclaw-control
 
 networks:
-  openclaw-network:
+  openclaw-control:
     external: true
-    name: ${NETWORK_NAME:-openclaw-network}
+    name: ${NETWORK_CONTROL:-openclaw-control}

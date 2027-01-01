@@ -133,6 +133,64 @@ export function parseJudgeComplexity(rawText, fallbackTier = 'medium') {
     return tokenMatch ? tokenMatch[1] : fallbackTier;
 }
 
+/** Validate explicit HTTP(S) proxy URL and non-placeholder API key fail-closed. */
+export function resolveProxyConfig(env) {
+    const invalidKeys = new Set([
+        'TEARDOWN_DUMMY_VALUE',
+        'metaclaw_secure_bypass_token',
+    ]);
+    const rawUrl = String(env?.OPENAI_BASE_URL || '').trim();
+    if (!rawUrl || rawUrl.startsWith('change_me_to_')) {
+        return { ok: false, reason: 'OPENAI_BASE_URL is missing or placeholder' };
+    }
+    let parsed;
+    try {
+        parsed = new URL(rawUrl);
+    } catch (_err) {
+        return { ok: false, reason: 'OPENAI_BASE_URL is not a valid URL' };
+    }
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+        return { ok: false, reason: 'OPENAI_BASE_URL must use http or https with a valid host' };
+    }
+    const apiKey = String(env?.ACTIVE_PROXY_KEY || '').trim();
+    if (!apiKey || apiKey.startsWith('change_me_to_') || invalidKeys.has(apiKey)) {
+        return { ok: false, reason: 'ACTIVE_PROXY_KEY is missing, placeholder, or invalid' };
+    }
+    return { ok: true, proxyUrl: rawUrl.replace(/\/+$/, ''), apiKey };
+}
+
+/** Query the LiteLLM Judge endpoint with an abort timeout and return raw text. */
+async function requestJudgeVerdict(proxyUrl, apiKey, judgeModel, userPrompt, timeoutMs, fetchFn) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetchFn(`${proxyUrl}/chat/completions`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+                model: judgeModel,
+                messages: [
+                    { role: 'system', content: JUDGE_SYSTEM_PROMPT },
+                    { role: 'user', content: `Prompt:\n${userPrompt}\n\nAssess complexity.` },
+                ],
+                temperature: 0.0,
+                response_format: { type: 'json_object' },
+            }),
+            signal: controller.signal,
+        });
+        if (!response.ok) {
+            throw new Error(`Judge HTTP ${response.status}`);
+        }
+        const payload = await response.json();
+        return payload?.choices?.[0]?.message?.content || '';
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /** Store a short-lived Judge decision so sibling hooks do not double-query. */
 function cacheDecision(cacheKey, override) {
     if (recentJudgeDecisions.size >= 64) {
@@ -191,41 +249,19 @@ export async function resolveModelOverride(event, ctx, options = {}) {
             ? 'judge-model'
             : rawJudge
     );
-    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
-    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
-    if (!judgeModel || !masterKey || typeof fetchFn !== 'function') {
-        logFn('[ROUTING] Missing judge credentials or fetch; keeping base model.');
+    const proxyCfg = resolveProxyConfig(env);
+    if (!proxyCfg.ok || !judgeModel || typeof fetchFn !== 'function') {
+        const reason = proxyCfg.ok ? 'missing judge model or fetch' : proxyCfg.reason;
+        logFn(`[ROUTING] Fail-closed: ${reason}; keeping base model.`);
         return null;
     }
 
     const timeoutMs = Number(env.OPENCLAW_JUDGE_TIMEOUT_MS || 15000) || 15000;
     const fallbackModel = String(env.OPENCLAW_JUDGE_FALLBACK_MODEL || 'medium-model').trim();
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
     try {
-        const response = await fetchFn(`${proxyUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${masterKey}`,
-            },
-            body: JSON.stringify({
-                model: judgeModel,
-                messages: [
-                    { role: 'system', content: JUDGE_SYSTEM_PROMPT },
-                    { role: 'user', content: `Prompt:\n${userPrompt}\n\nAssess complexity.` },
-                ],
-                temperature: 0.0,
-                response_format: { type: 'json_object' },
-            }),
-            signal: controller.signal,
-        });
-        if (!response.ok) {
-            throw new Error(`Judge HTTP ${response.status}`);
-        }
-        const payload = await response.json();
-        const rawVerdict = payload?.choices?.[0]?.message?.content || '';
+        const rawVerdict = await requestJudgeVerdict(
+            proxyCfg.proxyUrl, proxyCfg.apiKey, judgeModel, userPrompt, timeoutMs, fetchFn,
+        );
         const complexity = parseJudgeComplexity(rawVerdict, 'medium');
         const chosenModel = TIER_MODELS[complexity] || 'medium-model';
         logFn(`[ROUTING] Judge classified '${agentId}' turn as ${complexity} -> ${chosenModel}.`);
@@ -239,8 +275,6 @@ export async function resolveModelOverride(event, ctx, options = {}) {
             providerOverride: 'openai',
             modelOverride: fallbackModel,
         });
-    } finally {
-        clearTimeout(timer);
     }
 }
 

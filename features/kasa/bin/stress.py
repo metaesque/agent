@@ -22,16 +22,31 @@ for _py_dir in (
 
 from mxy.agent import core, hardware  # Device, HardwareRegistry, HostPaths  # noqa: E402
 
-VM_QUERY_URL = "http://127.0.0.1:8428/api/v1/query"
+SSH_BASE_OPTS: List[str] = [
+    "ssh",
+    "-o",
+    "StrictHostKeyChecking=accept-new",
+    "-o",
+    "LogLevel=ERROR",
+]
 
 
-def getKasaWatts(device_alias: str) -> Optional[float]:
+def getKasaWatts(
+    device_alias: str, tsdb_url: Optional[str] = None
+) -> Optional[float]:
     """Query VictoriaMetrics for instantaneous kasa_power_watts on device."""
+    base_url = (
+        tsdb_url.rstrip("/")
+        if tsdb_url
+        else core.HostPaths.resolveTsdbUrl(
+            core.HostPaths.inferAgentRoot(__file__)
+        )
+    )
     params = urllib.parse.urlencode(
         {"query": f'kasa_power_watts{{device="{device_alias}"}}'}
     )
     try:
-        req = urllib.request.Request(f"{VM_QUERY_URL}?{params}")
+        req = urllib.request.Request(f"{base_url}/api/v1/query?{params}")
         with urllib.request.urlopen(req, timeout=3) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         results = (data.get("data") or {}).get("result") or []
@@ -54,7 +69,7 @@ def getNodeCpuCount(node: hardware.Device) -> int:
         return cached
     try:
         res = subprocess.run(
-            ["ssh", _targetAddress(node), "nproc"],
+            [*SSH_BASE_OPTS, _targetAddress(node), "nproc"],
             capture_output=True,
             text=True,
             timeout=10,
@@ -93,33 +108,46 @@ def _runStressStep(
     cpus: int,
     duration: int,
     pause: int,
+    tsdb_url: str,
 ) -> None:
     """Execute one timed stress-ng step while sampling Kasa power telemetry."""
     print(f"\n--- [Step {step_idx}/{total_steps}] {cpus} CPU(s) for {duration}s ---")
-    print(f"  [T-0s] Power before stress start: {_fmtWatts(getKasaWatts(alias))}")
+    print(
+        f"  [T-0s] Power before stress start: "
+        f"{_fmtWatts(getKasaWatts(alias, tsdb_url))}"
+    )
 
     cmd = f"stress-ng --cpu {cpus} --timeout {duration}s"
     proc = subprocess.Popen(
-        ["ssh", _targetAddress(node), cmd],
+        [*SSH_BASE_OPTS, _targetAddress(node), cmd],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
 
     t_start = min(5, max(1, duration // 2))
     time.sleep(t_start)
-    print(f"  [T+{t_start}s] Power into stress:         {_fmtWatts(getKasaWatts(alias))}")
+    print(
+        f"  [T+{t_start}s] Power into stress:         "
+        f"{_fmtWatts(getKasaWatts(alias, tsdb_url))}"
+    )
 
     rem_stress = duration - (t_start + 5)
     if rem_stress > 0:
         time.sleep(rem_stress)
-    print(f"  [T-5s] Power before stress end:   {_fmtWatts(getKasaWatts(alias))}")
+    print(
+        f"  [T-5s] Power before stress end:   "
+        f"{_fmtWatts(getKasaWatts(alias, tsdb_url))}"
+    )
 
     time.sleep(5)
     proc.wait()
 
     t_pause = min(5, max(1, pause // 2))
     time.sleep(t_pause)
-    print(f"  [Pause+{t_pause}s] Power into pause:      {_fmtWatts(getKasaWatts(alias))}")
+    print(
+        f"  [Pause+{t_pause}s] Power into pause:      "
+        f"{_fmtWatts(getKasaWatts(alias, tsdb_url))}"
+    )
     if pause - t_pause > 0:
         time.sleep(pause - t_pause)
 
@@ -132,6 +160,9 @@ def buildParser() -> argparse.ArgumentParser:
     parser.add_argument("--host", required=True, help="Target compute node name.")
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--pause", type=int, default=10)
+    parser.add_argument(
+        "--tsdb-url", default=None, help="Optional VictoriaMetrics base URL."
+    )
     return parser
 
 
@@ -139,6 +170,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Resolve target compute node and execute doubling CPU stress steps."""
     args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(__file__)
+    tsdb_url = (
+        str(args.tsdb_url).rstrip("/")
+        if args.tsdb_url
+        else core.HostPaths.resolveTsdbUrl(agent_root)
+    )
     registry = hardware.HardwareRegistry(agent_root=agent_root)
     target_node = registry.findNode(args.host)
     if target_node is None:
@@ -150,7 +186,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     alias = target_node.name or args.host
     max_cpus = getNodeCpuCount(target_node)
     steps = buildCpuSteps(max_cpus)
-    print(f"Target Host: {alias} | Resolved Max CPUs: {max_cpus}")
+    print(f"Target Host: {alias} | Resolved Max CPUs: {max_cpus} | TSDB: {tsdb_url}")
     print(f"Starting CPU stress progression sequence: {steps}")
     print("=" * 70)
     for idx, cpus in enumerate(steps, 1):
@@ -162,6 +198,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cpus,
             int(args.duration),
             int(args.pause),
+            tsdb_url,
         )
     print("\n" + "=" * 70)
     print("Stress testing sequence completed successfully.")

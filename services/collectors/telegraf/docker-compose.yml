@@ -35,3 +35,9 @@ services:
       - ${METACLAW_CONFIG:-/home/operator/config}:/config:ro
       - ${AGENT_STATE_DIR:-/home/operator/state/agent}:/state/agent:ro
       - ${METACLAW_ROOT:-/home/operator/repo}/features/kasa/assets/collectors/telegraf:/etc/telegraf/telegraf.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa telegraf /proc/1/cmdline || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

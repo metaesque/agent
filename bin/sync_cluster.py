@@ -78,7 +78,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     local_host = socket.gethostname()
     default_user = os.environ.get("USER") or getpass.getuser()
     ssh_key = Path.home() / ".ssh" / "id_ed25519_metaesque"
-    ssh_parts = ["ssh", "-o", "StrictHostKeyChecking=no", "-o", "LogLevel=ERROR"]
+    ssh_parts = [
+        "ssh",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "LogLevel=ERROR",
+    ]
     if ssh_key.is_file():
         ssh_parts.extend(["-i", str(ssh_key)])
     ssh_expr = " ".join(shlex.quote(p) for p in ssh_parts)

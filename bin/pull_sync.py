@@ -42,6 +42,21 @@ def buildParser() -> argparse.ArgumentParser:
         help="Skip rsyncing METACLAW_CONFIG directory to remote nodes.",
     )
     parser.add_argument(
+        "--local-url",
+        default=None,
+        help="Git URL for private local overlay repo (sparse-clones if absent).",
+    )
+    parser.add_argument(
+        "--sparse-dirs",
+        default="config,agent",
+        help="Comma-separated sparse-checkout dirs for local overlay clones.",
+    )
+    parser.add_argument(
+        "--skip-local",
+        action="store_true",
+        help="Skip local overlay repository probing and synchronization.",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -55,6 +70,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = buildParser().parse_args(argv)
     agent_root = core.HostPaths.inferAgentRoot(__file__)
     syncer = core.ClusterSyncer(agent_root=agent_root)
+    sparse_dirs = tuple(
+        d.strip() for d in str(args.sparse_dirs or "").split(",") if d.strip()
+    )
     try:
         result = syncer.syncCluster(
             profile_path=args.profile,
@@ -62,6 +80,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             dry_run=bool(args.dry_run),
             skip_config=bool(args.skip_config),
             verbose=bool(args.verbose),
+            local_url=args.local_url,
+            sparse_dirs=sparse_dirs,
+            skip_local=bool(args.skip_local),
         )
     except (FileNotFoundError, ValueError) as exc:
         sys.stderr.write(f"FATAL: {exc}\n")

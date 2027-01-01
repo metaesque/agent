@@ -8,9 +8,11 @@ services:
       - "127.0.0.1:${NEO4J_PORT_BOLT:-7687}:7687"
     environment:
       - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD}
-      - NEO4J_apoc_export_file_enabled=true
-      - NEO4J_apoc_import_file_enabled=true
+      - NEO4J_apoc_export_file_enabled=false
+      - NEO4J_apoc_import_file_enabled=false
       - NEO4J_apoc_import_file_use__neo4j__config=true
+      - NEO4J_dbms_security_procedures_unrestricted=
+      - NEO4J_dbms_security_procedures_allowlist=apoc.coll.*,apoc.map.*,apoc.meta.*,apoc.text.*
       - NEO4J_PLUGINS=["apoc"]
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/neo4j-data:/data
@@ -24,11 +26,11 @@ services:
       retries: 10
       start_period: 30s
     networks:
-      shared-network:
+      openclaw-control:
         aliases:
           - active-graphdb
 
 networks:
-  shared-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-control:
+    name: ${NETWORK_CONTROL:-openclaw-control}
     external: true

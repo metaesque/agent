@@ -31,8 +31,8 @@ MANIFEST_FILES_LIST := $(AGENT_STATE_DIR)/MANIFEST.files
 
 PASSIVE_MAKE_GOALS := help test index bundle bundle-dl bundle-tests scan \
 	build version-check release-preflight clean clean-temp status \
-	status-local pull pullcfg todo install-docker tst no_default zip txt \
-	core cw wksp wksplist cfg models logs verify-shutdown verify-halt
+	status-local pull pullcfg todo install-docker tst no_default zip \
+	wksplist models logs verify-shutdown verify-halt
 ACTIVE_ENV_GOALS := $(filter-out $(PASSIVE_MAKE_GOALS),$(MAKECMDGOALS))
 
 ifneq ($(strip $(ACTIVE_ENV_GOALS)),)
@@ -41,6 +41,12 @@ ifneq ($(strip $(ACTIVE_ENV_GOALS)),)
 -include $(wildcard $(AGENT_STATE_DIR)/services/*/*/.env)
 export
 endif
+
+NETWORK_CONTROL ?= openclaw-control
+NETWORK_ARCHIVE ?= openclaw-archive
+NETWORK_EXEC ?= openclaw-exec
+DOCKER_BRIDGE_NETWORKS = $(NETWORK_CONTROL) $(NETWORK_ARCHIVE) $(NETWORK_EXEC)
+export NETWORK_CONTROL NETWORK_ARCHIVE NETWORK_EXEC
 
 reverse = $(if $(1),$(call reverse,$(wordlist 2,$(words $(1)),$(1))) $(firstword $(1)))
 
@@ -59,7 +65,7 @@ HALT_BARE_SUBDIRS = $(BARE_SUBDIRS)
 
 METACLAW_METAPATH = workspace/src/projects/agent
 
-.PHONY: no_default .env setup setup-local bootstrap clean-network network manifest newcode __undock factory-reset factory-reset-soft factory-reset-hard wizard wizard-batch wizard-cluster wizard-run apply cluster-apply models cluster-models sudo-nopasswd cluster-sudo-nopasswd status status-local symlinks gui tui zip txt core cw wksp wksplist cfg docs sync-cluster pull pullcfg todo clean-state meta-push meta-cmp meta-pull meta-down install-docker mc-update customize logurl logs halt __undock_halt clean-state-halt cluster-halt cluster-down verify-shutdown verify-halt cluster-verify-shutdown cluster-verify-halt FORCE tst
+.PHONY: no_default .env test setup setup-local bootstrap clean-network network manifest __undock factory-reset factory-reset-soft factory-reset-hard wizard wizard-batch wizard-cluster wizard-run apply cluster-apply models cluster-models sudo-nopasswd cluster-sudo-nopasswd status status-local symlinks gui tui zip wksplist docs sync-cluster pull pullcfg todo clean-state meta-push meta-cmp meta-pull meta-down install-docker mc-update customize logurl logs halt __undock_halt clean-state-halt cluster-halt cluster-down verify-shutdown verify-halt cluster-verify-shutdown cluster-verify-halt FORCE tst
 
 define h1_title
 	echo ""; \
@@ -83,6 +89,27 @@ endef
 no_default:
 	@echo "ERROR: Provide explicit target (e.g., make setup, make wizard-cluster, make apply)."
 	@exit 1
+
+test: ## Run Python (unittest) and JavaScript (node --test, skipped if node absent)
+	@set -e; \
+	if [ -f "$(PROJECTS_ROOT)/tasks/bin/run_tests.py" ]; then \
+		$(PYTHON) "$(PROJECTS_ROOT)/tasks/bin/run_tests.py" "$(PROJECT_NAME)" $(ARGS); \
+	else \
+		if [ -d "$(PROJECT_DIR)/tests/python" ]; then \
+			PYTHONPATH="$(PROJECT_DIR)/lib/python:$(PROJECTS_ROOT)/core/lib/python$${PYTHONPATH:+:$$PYTHONPATH}" \
+				$(PYTHON) -c 'import importlib.util,pathlib,sys,unittest; root=pathlib.Path(sys.argv[1]).resolve(); sys.path.insert(0,str(root)); files=sorted(root.rglob("Test*.py")); loader=unittest.TestLoader(); suite=unittest.TestSuite(); [suite.addTests(loader.loadTestsFromModule(m)) for i,p in enumerate(files) for n in [f"_t_{i}_{p.stem}"] for s in [importlib.util.spec_from_file_location(n,p)] if s and s.loader for m in [importlib.util.module_from_spec(s)] if not sys.modules.__setitem__(n,m) and not s.loader.exec_module(m)]; res=unittest.TextTestRunner(verbosity=1).run(suite) if files else None; sys.exit(0 if (not files or (suite.countTestCases()>0 and res.wasSuccessful())) else 1)' "$(PROJECT_DIR)/tests/python"; \
+		fi; \
+		if [ -d "$(PROJECT_DIR)/tests/javascript" ]; then \
+			js_files=$$(find "$(PROJECT_DIR)/tests/javascript" -type f \( -name "*.test.js" -o -name "*.test.mjs" -o -name "Test*.js" -o -name "Test*.mjs" \) | sort); \
+			if [ -n "$$js_files" ]; then \
+				if command -v "$(NODE)" >/dev/null 2>&1; then \
+					$(NODE) --test $$js_files; \
+				else \
+					printf "[SKIP] %s not found on PATH; skipping JavaScript tests for %s.\n" "$(NODE)" "$(PROJECT_NAME)"; \
+				fi; \
+			fi; \
+		fi; \
+	fi
 
 mc-update: ## Pull latest Meta(Agent) main branch and reconcile local services
 	@$(call h1_title,UPDATING META-AGENT FRAMEWORK)
@@ -159,26 +186,28 @@ pullcfg: | $(PYTHON_BIN) ## Fetch remote node hardware JSON state into METACLAW_
 	@$(call h1_title,PULLING HARDWARE STATE FROM CLUSTER)
 	@$(PYTHON_BIN) ./bin/fetch_hardware_state.py
 
-bootstrap: symlinks network ## Initialize provider symlinks and shared Docker network
+bootstrap: symlinks network ## Initialize provider symlinks and segmented Docker bridges
 	@echo "Global infrastructure bootstrap complete."
 
-network: ## Create shared Docker bridge network if missing
-	@NET_NAME="$${NETWORK_NAME:-openclaw-network}"; \
-	if ! docker network ls | grep -q "$$NET_NAME"; then \
-		echo "Creating shared Docker network: $$NET_NAME..."; \
-		docker network create "$$NET_NAME"; \
-	else \
-		echo "Network $$NET_NAME already exists. Skipping."; \
-	fi
+network: ## Create segmented control, archive, and exec Docker bridge networks if missing
+	@for net in $(DOCKER_BRIDGE_NETWORKS); do \
+		if ! docker network inspect "$$net" >/dev/null 2>&1; then \
+			echo "Creating segmented Docker bridge network: $$net..."; \
+			docker network create "$$net"; \
+		else \
+			echo "Network $$net already exists. Skipping."; \
+		fi; \
+	done
 
-clean-network: ## Remove shared Docker bridge network
-	@NET_NAME="$${NETWORK_NAME:-openclaw-network}"; \
-	echo "Attempting to remove $$NET_NAME..."; \
-	if docker network ls | grep -q "$$NET_NAME"; then \
-		docker network rm "$$NET_NAME" || echo "Failed to remove network. Ensure no containers are attached."; \
-	else \
-		echo "Network $$NET_NAME already removed."; \
-	fi
+clean-network: ## Remove segmented control, archive, and exec Docker bridge networks
+	@for net in $(DOCKER_BRIDGE_NETWORKS); do \
+		echo "Attempting to remove $$net..."; \
+		if docker network inspect "$$net" >/dev/null 2>&1; then \
+			docker network rm "$$net" || echo "Failed to remove network $$net. Ensure no containers are attached."; \
+		else \
+			echo "Network $$net already removed."; \
+		fi; \
+	done
 
 __undock:
 	@for dir in $(TEARDOWN_ORDER); do \
@@ -507,46 +536,6 @@ tmp/metaclaw.zip: $(MANIFEST_FILES_LIST) | $(PYTHON_BIN)
 	@rm -rf .tmp_pack
 	@echo "Packaging complete: tmp/metaclaw.zip generated successfully."
 
-txt: tmp/metaclaw.txt ## Pack tracked Meta(Agent) files into tmp/metaclaw.txt
-tmp/metaclaw.txt: $(MANIFEST_FILES_LIST) | $(PYTHON_BIN)
-	@mkdir -p tmp
-	$(PYTHON_BIN) ./bin/newcode.py -s "$(MANIFEST_FILES_LIST)" -o tmp/metaclaw.txt -l 6000
-	@echo "Manifest generated at: tmp/metaclaw.txt"
-
-core: tmp/metacore.txt ## Pack METACLAW_CONFIG and software agents into tmp/metacore.txt
-tmp/metacore.txt: FORCE | $(PYTHON_BIN)
-	@mkdir -p tmp "$(AGENT_STATE_DIR)"
-	@CFG_DIR="$$($(RESOLVE_CFG_CMD))"; WS_DIR="$$($(RESOLVE_WS_CMD))"; \
-	LIST_F="$(AGENT_STATE_DIR)/core.files"; rm -f "$$LIST_F"; touch "$$LIST_F"; \
-	if [ -d "$$CFG_DIR" ]; then find "$$CFG_DIR" -name .git -prune -o -type f ! -name "*.age" -print >> "$$LIST_F"; fi; \
-	if [ -d "$$WS_DIR/agents/software" ]; then find "$$WS_DIR/agents/software" -type f -print >> "$$LIST_F"; fi; \
-	ls -1 $(PROJECTS_ROOT)/*.md >> "$$LIST_F" 2>/dev/null || true; \
-	$(PYTHON_BIN) ./bin/newcode.py -s "$$LIST_F" -o tmp/metacore.txt -l 3000
-	@echo "Manifest generated at: tmp/metacore.txt"
-
-cw: tmp/metacw.txt ## Pack workspace root Markdown and software agents into tmp/metacw.txt
-tmp/metacw.txt: FORCE | $(PYTHON_BIN)
-	@mkdir -p tmp "$(AGENT_STATE_DIR)"
-	@WS_DIR="$$($(RESOLVE_WS_CMD))"; \
-	LIST_F="$(AGENT_STATE_DIR)/cw.files"; rm -f "$$LIST_F"; touch "$$LIST_F"; \
-	ls -1 "$$WS_DIR"/*.md >> "$$LIST_F" 2>/dev/null || true; \
-	if [ -d "$$WS_DIR/agents/software" ]; then find "$$WS_DIR/agents/software" -type f -print >> "$$LIST_F"; fi; \
-	ls -1 $(PROJECTS_ROOT)/*.md >> "$$LIST_F" 2>/dev/null || true; \
-	$(PYTHON_BIN) ./bin/newcode.py -s "$$LIST_F" -o tmp/metacw.txt -l 6000
-	@echo "Manifest generated at: tmp/metacw.txt"
-
-wksp: tmp/workspace.txt ## Pack OpenClaw persona workspace files into tmp/workspace.txt
-tmp/workspace.txt: $(WORKSPACE_FILES_LIST) | $(PYTHON_BIN)
-	@mkdir -p tmp
-	$(PYTHON_BIN) ./bin/newcode.py -s "$(WORKSPACE_FILES_LIST)" > tmp/workspace.txt
-	@echo "Workspace manifest generated at: tmp/workspace.txt"
-
-docfiles: tmp/docs.txt
-tmp/docs.txt: FORCE
-	@mkdir -p tmp
-	find docs -name '*.md' > tmp/DOCS.files
-	$(PYTHON_BIN) ./bin/newcode.py -s ./tmp/DOCS.files -o tmp/docs.txt -l 3000
-
 wksplist: $(WORKSPACE_FILES_LIST) ## Enumerate OpenClaw workspace files into state/agent/WORKSPACE.files
 $(WORKSPACE_FILES_LIST): FORCE
 	@mkdir -p "$(AGENT_STATE_DIR)"
@@ -558,12 +547,6 @@ $(WORKSPACE_FILES_LIST): FORCE
 		: > "$(WORKSPACE_FILES_LIST)"; \
 	fi
 
-cfg: tmp/config.txt ## Pack non-secret METACLAW_CONFIG files into tmp/config.txt
-tmp/config.txt: $(CONFIG_FILES_LIST) | $(PYTHON_BIN)
-	@mkdir -p tmp
-	$(PYTHON_BIN) ./bin/newcode.py -s "$(CONFIG_FILES_LIST)" -o tmp/config.txt -l 6000
-	@echo "Manifest generated at: tmp/config.txt"
-
 $(CONFIG_FILES_LIST): FORCE
 	@mkdir -p "$(AGENT_STATE_DIR)"
 	@rm -f docs/CONFIG.files
@@ -573,10 +556,6 @@ $(CONFIG_FILES_LIST): FORCE
 	else \
 		: > "$(CONFIG_FILES_LIST)"; \
 	fi
-
-newcode: | $(PYTHON_BIN)
-	@echo "Applying AI-generated changes from ./input..."
-	$(PYTHON_BIN) ./bin/newcode.py ./input
 
 spend-%: | $(PYTHON_BIN) ## Report LiteLLM PostgreSQL API spend over last $* hours
 	$(PYTHON_BIN) bin/postgres_analysis.py --spend --hours="$*"

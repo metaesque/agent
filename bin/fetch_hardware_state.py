@@ -77,7 +77,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f"\n[Pull Config] Pulling hardware configuration from "
             f"{hostname} ({ip})..."
         )
-        ssh_opts = "ssh -o StrictHostKeyChecking=no -o LogLevel=ERROR"
+        ssh_opts = "ssh -o StrictHostKeyChecking=accept-new -o LogLevel=ERROR"
         if ssh_key:
             ssh_opts += f" -i {ssh_key}"
         remote_dir = "~/local" if config_dir.name == "local" else "~/config"

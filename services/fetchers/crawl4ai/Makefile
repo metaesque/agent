@@ -7,11 +7,6 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
--include $(FRAMEWORK_ROOT)/.env
--include $(FRAMEWORK_ROOT)/services/proxy/.env
--include .env
-export
-
 # The crawler's FastAPI application signals readiness upon complete startup
 LOG_READY_SIGNAL = Application startup complete
 
@@ -27,4 +22,3 @@ clobber-data:
 	@if [ -z "$(EXTERNAL_DRIVE_PATH)" ]; then echo "FATAL: EXTERNAL_DRIVE_PATH is undefined."; exit 1; fi
 	@echo "[$(SERVICE_TITLE)] Purging external Crawl4AI session data..."
 	@rm -rf $(EXTERNAL_DRIVE_PATH)/crawl4ai-data
-

@@ -70,6 +70,16 @@ class GatewayConfigPatcher:
         "run_test_suite": ("exec",),
         "extract_url_text": ("web_fetch",),
     }
+    BOOTSTRAP_MD_FILES: tuple[str, ...] = (
+        "AGENTS.md",
+        "SOUL.md",
+        "IDENTITY.md",
+        "USER.md",
+        "TOOLS.md",
+        "HEARTBEAT.md",
+        "SECURITY.md",
+        "MEMORY.md",
+    )
 
     def __init__(
         self,
@@ -368,10 +378,52 @@ class GatewayConfigPatcher:
             "openai/medium-model"
         )
 
+    @classmethod
+    def _syncPersonaMarkdown(
+        cls,
+        workspace_dir: Path,
+        agents_root: Path,
+        yf: Path,
+        agent_id: str,
+        agent_scratch: Path,
+    ) -> List[str]:
+        """Sync root bootstrap and agent-specific Markdown into scratch."""
+        agent_scratch.mkdir(parents=True, exist_ok=True)
+        had_memory = (agent_scratch / "MEMORY.md").is_file()
+        synced: List[str] = []
+
+        for fname in cls.BOOTSTRAP_MD_FILES:
+            if fname == "MEMORY.md" and had_memory:
+                continue
+            src = workspace_dir / fname
+            if src.is_file():
+                (agent_scratch / fname).write_bytes(src.read_bytes())
+                synced.append(fname)
+
+        overlay_dirs: List[Path] = []
+        for cand in (yf.parent / yf.stem, agents_root / agent_id):
+            if cand.is_dir() and cand not in overlay_dirs:
+                overlay_dirs.append(cand)
+
+        for odir in overlay_dirs:
+            for src in sorted(odir.glob("*.md")):
+                if not src.is_file():
+                    continue
+                if src.name == "MEMORY.md" and had_memory:
+                    continue
+                (agent_scratch / src.name).write_bytes(src.read_bytes())
+                if src.name not in synced:
+                    synced.append(src.name)
+        return synced
+
     def _parseAgentYaml(
-        self, yf: Path, agents_root: Path, scratch_dir: Path
+        self,
+        yf: Path,
+        agents_root: Path,
+        scratch_dir: Path,
+        workspace_dir: Optional[Path] = None,
     ) -> Optional[tuple[str, Dict[str, Any], Optional[Dict[str, Any]]]]:
-        """Parse one agent YAML and provision its isolated scratch directory."""
+        """Parse one agent YAML and sync its isolated scratch persona files."""
         raw_doc = yaml.safe_load(yf.read_text(encoding="utf-8"))
         if not isinstance(raw_doc, Mapping):
             return None
@@ -380,7 +432,10 @@ class GatewayConfigPatcher:
         agent_id = (
             f"{'_'.join(rel_parts[:-1])}_{name}" if len(rel_parts) > 1 else name
         )
-        (scratch_dir / agent_id).mkdir(parents=True, exist_ok=True)
+        ws_dir = workspace_dir if workspace_dir is not None else agents_root.parent
+        self._syncPersonaMarkdown(
+            ws_dir, agents_root, yf, agent_id, scratch_dir / agent_id
+        )
         entry: Dict[str, Any] = {
             "id": agent_id,
             "workspace": f"~/.openclaw/scratch/{agent_id}",

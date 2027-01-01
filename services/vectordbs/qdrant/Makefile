@@ -7,10 +7,6 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
--include $(FRAMEWORK_ROOT)/.env
--include .env
-export
-
 LOG_READY_SIGNAL = Access web UI at
 
 post-check-status:

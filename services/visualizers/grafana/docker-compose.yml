@@ -7,7 +7,7 @@ services:
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/grafana-data:/var/lib/grafana
     networks:
-      - shared-network
+      - openclaw-archive
 
   grafana-visualizer:
     image: grafana/grafana:${GRAFANA_VERSION}
@@ -35,11 +35,11 @@ services:
       timeout: 5s
       retries: 10
     networks:
-      shared-network:
+      openclaw-archive:
         aliases:
           - active-visualizer
 
 networks:
-  shared-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-archive:
+    name: ${NETWORK_ARCHIVE:-openclaw-archive}
     external: true

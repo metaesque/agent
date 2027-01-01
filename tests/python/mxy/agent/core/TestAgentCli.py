@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from typing import Any, List, Sequence
+from typing import Any, Dict, List, Mapping, Sequence
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 PROJECTS_ROOT = PROJECT_ROOT.parent
@@ -20,34 +21,87 @@ for _lib in (
 
 from mxy.agent import core, services  # AgentCli, HarnessService  # noqa: E402
 
+_REAL_HARNESS_SERVICE = services.HarnessService
+
 
 class _FakeHarnessSvc:
     """Offline HarnessService double for AgentCli harness verb tests."""
 
+    last_req: Dict[str, Any] = {}
+
     def __init__(self, agent_root: Path) -> None:
         self.agent_root = agent_root
 
-    def doctor(self) -> dict[str, Any]:
-        return {"ok": True, "ready_providers": ["agy"], "providers": []}
+    def listProviders(self) -> list[Dict[str, Any]]:
+        return [
+            {
+                "id": "agy",
+                "ready": True,
+                "available_transports": ["acp", "print"],
+                "binary_path": "/opt/homebrew/bin/agy",
+            }
+        ]
 
-    def listProviders(self) -> list[dict[str, Any]]:
-        return [{"id": "agy", "ready": True, "available_transports": ["print"]}]
+    def doctor(self) -> Dict[str, Any]:
+        return {
+            "ok": True,
+            "ready_count": 1,
+            "total_count": 5,
+            "ready_providers": ["agy"],
+            "providers": self.listProviders(),
+            "farm": {"endpoint": "http://100.64.0.1:4000/v1", "has_api_key": True},
+        }
 
-    @staticmethod
-    def formatDoctorText(_report: dict[str, Any], max_width: int = 80) -> str:
-        return "[OK] Meta(Agent) Harness Doctor"
+    def resolveTaskRequest(
+        self,
+        cli_args: Mapping[str, Any],
+        stdin_text: Any = None,
+    ) -> Dict[str, Any]:
+        """Delegate CLI task normalization to real HarnessService offline."""
+        real_svc = _REAL_HARNESS_SERVICE(agent_root=self.agent_root, environ={})
+        return real_svc.resolveTaskRequest(cli_args, stdin_text=stdin_text)
 
-    @staticmethod
-    def formatProvidersTable(_rows: list[dict[str, Any]], max_width: int = 80) -> str:
-        return "PROVIDER  STATE"
+    def runTask(self, req: Mapping[str, Any]) -> Dict[str, Any]:
+        _FakeHarnessSvc.last_req = dict(req)
+        return {
+            "ok": True,
+            "provider": req["provider"],
+            "transport": req.get("transport") or "acp",
+            "output": "cli-ok",
+            "exit_code": 0,
+        }
 
-    @staticmethod
-    def resolveTaskRequest(cli_args: dict[str, Any]) -> dict[str, Any]:
-        return {"provider": cli_args.get("provider") or "agy", "prompt": cli_args.get("prompt") or ""}
+    @classmethod
+    def formatProvidersTable(cls, rows: Any, max_width: int = 80) -> str:
+        return _REAL_HARNESS_SERVICE.formatProvidersTable(rows, max_width=max_width)
 
-    @staticmethod
-    def runTask(req: dict[str, Any]) -> dict[str, Any]:
-        return {"ok": True, "provider": req["provider"], "output": "done"}
+    @classmethod
+    def formatDoctorText(cls, report: Any, max_width: int = 80) -> str:
+        return _REAL_HARNESS_SERVICE.formatDoctorText(report, max_width=max_width)
+
+
+class _FakeComparator:
+    """Offline HarnessComparator double for magent harness runcmp tests."""
+
+    def __init__(self, harness_service: Any = None) -> None:
+        self.svc = harness_service
+
+    def listCases(self) -> list[Dict[str, Any]]:
+        return [
+            {
+                "id": "batch_journal",
+                "tier": "batch",
+                "changed_files": ["canary/a.py"],
+                "title": "Journal batch eval",
+            }
+        ]
+
+    def runComparison(self, **kwargs: Any) -> Dict[str, Any]:
+        return {"ok": True, "case_id": kwargs["case_id"], "results": []}
+
+    @classmethod
+    def formatReportText(cls, report: Any, max_width: int = 80) -> str:
+        return f"[OK] {report['case_id']}"
 
 
 class TestAgentCli(unittest.TestCase):
@@ -149,26 +203,98 @@ class TestAgentCli(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out.getvalue())["agent_root"], str(root))
 
-    def test_runHarness_verbs(self) -> None:
-        """Dispatch harness doctor, list, and run through services.HarnessService."""
-        orig_cls = services.HarnessService
-        services.HarnessService = _FakeHarnessSvc  # type: ignore[misc]
-        try:
-            with tempfile.TemporaryDirectory() as td:
-                root = self._scaffoldAgent(Path(td).resolve())
-                out_doc = io.StringIO()
-                cli = core.AgentCli(agent_root=root, environ={}, stream=out_doc)
-                self.assertEqual(cli.run(["harness", "doctor", "--json"]), 0)
-                self.assertTrue(json.loads(out_doc.getvalue())["ok"])
+    def test_runHarness_doctor(self) -> None:
+        """Emit JSON and human output for magent harness doctor."""
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(services, "HarnessService", _FakeHarnessSvc),
+        ):
+            root = self._scaffoldAgent(Path(td).resolve())
+            out_json = io.StringIO()
+            cli = core.AgentCli(agent_root=root, environ={}, stream=out_json)
+            self.assertEqual(cli.run(["harness", "doctor", "--json"]), 0)
+            parsed = json.loads(out_json.getvalue())
+            self.assertTrue(parsed["ok"])
+            self.assertEqual(parsed["ready_providers"], ["agy"])
 
-                out_run = io.StringIO()
-                cli2 = core.AgentCli(agent_root=root, environ={}, stream=out_run)
-                self.assertEqual(
-                    cli2.run(["harness", "run", "--provider", "agy", "--prompt", "hi"]), 0
-                )
-                self.assertEqual(out_run.getvalue().strip(), "done")
-        finally:
-            services.HarnessService = orig_cls  # type: ignore[misc]
+            out_txt = io.StringIO()
+            cli2 = core.AgentCli(agent_root=root, environ={}, stream=out_txt)
+            self.assertEqual(cli2.run(["harness", "doctor"]), 0)
+            self.assertTrue("[OK] Meta(Agent) Harness Doctor" in out_txt.getvalue())
+
+    def test_runHarness_list(self) -> None:
+        """Render <= 80-col provider table and JSON array for harness list."""
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(services, "HarnessService", _FakeHarnessSvc),
+        ):
+            root = self._scaffoldAgent(Path(td).resolve())
+            out_tbl = io.StringIO()
+            cli = core.AgentCli(agent_root=root, environ={}, stream=out_tbl)
+            self.assertEqual(cli.run(["harness", "list"]), 0)
+            for line in out_tbl.getvalue().splitlines():
+                self.assertLessEqual(len(line), 80, line)
+
+            out_json = io.StringIO()
+            cli2 = core.AgentCli(agent_root=root, environ={}, stream=out_json)
+            self.assertEqual(cli2.run(["harness", "list", "--json"]), 0)
+            rows = json.loads(out_json.getvalue())
+            self.assertEqual(rows[0]["id"], "agy")
+
+    def test_runHarness_run(self) -> None:
+        """Dispatch magent harness run flags and emit JSON or stdout text."""
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(services, "HarnessService", _FakeHarnessSvc),
+        ):
+            root = self._scaffoldAgent(Path(td).resolve())
+            out = io.StringIO()
+            cli = core.AgentCli(agent_root=root, environ={}, stream=out)
+            rc = cli.run(
+                [
+                    "harness",
+                    "run",
+                    "--provider",
+                    "local_farm",
+                    "--transport",
+                    "openai_http",
+                    "--prompt",
+                    "Ping",
+                    "--quiet",
+                    "--verify",
+                    "--changed-file",
+                    "core/a.py",
+                    "--json",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            pay = json.loads(out.getvalue())
+            self.assertEqual(pay["output"], "cli-ok")
+            self.assertEqual(_FakeHarnessSvc.last_req["provider"], "local_farm")
+            self.assertFalse(_FakeHarnessSvc.last_req["stream"])
+            self.assertTrue(_FakeHarnessSvc.last_req["verify"])
+            self.assertEqual(_FakeHarnessSvc.last_req["changed_files"], ["core/a.py"])
+
+    def test_runHarness_runcmp(self) -> None:
+        """Dispatch magent harness runcmp --list-cases and comparison JSON."""
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(services, "HarnessService", _FakeHarnessSvc),
+            mock.patch.object(services, "HarnessComparator", _FakeComparator),
+        ):
+            root = self._scaffoldAgent(Path(td).resolve())
+            out_ls = io.StringIO()
+            cli = core.AgentCli(agent_root=root, environ={}, stream=out_ls)
+            self.assertEqual(cli.run(["harness", "runcmp", "--list-cases"]), 0)
+            self.assertTrue("batch_journal" in out_ls.getvalue())
+
+            out_cmp = io.StringIO()
+            cli2 = core.AgentCli(agent_root=root, environ={}, stream=out_cmp)
+            rc = cli2.run(["harness", "runcmp", "--case", "batch_journal", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(out_cmp.getvalue())["case_id"], "batch_journal"
+            )
 
 
 if __name__ == "__main__":

@@ -11,12 +11,18 @@ services:
       - "-defaultMsgValue=empty"
     volumes:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/victorialogs-data:/victoria-logs-data
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:9428/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
-      shared-network:
+      openclaw-archive:
         aliases:
           - active-logger
 
 networks:
-  shared-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-archive:
+    name: ${NETWORK_ARCHIVE:-openclaw-archive}
     external: true

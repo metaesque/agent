@@ -1,23 +1,25 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 365 (3.06M)
+Scope: agent | Listed Files: 359 (1.40M)
 
-## agent (5 files, 43.8K)
+## agent (6 files, 43.3K)
 - .gitignore | 775B 59L
 - LICENSE | 10.5K 190L
-- Makefile | 28.1K 627L
+- Makefile | 27.5K 606L
 - project.json | 253B 13L | json:dict(schema_version,name,version,+5)
 - README.md | 4.2K 89L
+- requirements.txt | 118B 5L
 
-## agent/bin (34 files, 153.0K)
+## agent/bin (35 files, 161.4K)
 - .gitignore | 13B 1L
 - audit_conduits.py | 4.9K 147L | cli; fn:emitProgress,formatNegotiated,classifyConduit,+4
+- bootstrap_farm_env.py | 2.6K 84L | cli; fn:buildParser,main
 - browser.py | 6.4K 177L | cli; fn:is_browser_running,kill_browser_on_port,get_system_chrome,+1
-- cluster_exec.py | 3.6K 106L | cli; fn:isDumbTerminal,buildParser,main
+- cluster_exec.py | 3.6K 108L | cli; fn:isDumbTerminal,buildParser,main
 - cluster_setup.py | 19.7K 520L | cli; fn:get_local_ip,is_tailscale_active,get_local_tailscale_ip,+8
 - cluster_status.py | 2.1K 67L | cli; fn:buildParser,main
 - compare_config.sh | 1.6K 51L
 - compile_md.py | 3.4K 108L | cli; fn:buildParser,resolveInputPath,main
-- create_modelfile.py | 3.4K 81L | cli; fn:main
+- create_modelfile.py | 4.7K 149L | cli; fn:buildParser,buildModelfile,main
 - customize.py | 5.5K 144L | cli; fn:promptRoutingStrategy,promptHostPaths,buildParser,+1
 - env_instantiate.py | 6.0K 201L | cli; fn:buildParser,main
 - fetch_arena.py | 3.3K 90L | cli; fn:buildParser,fetchLeaderboard,main
@@ -29,16 +31,16 @@ Scope: agent | Listed Files: 365 (3.06M)
 - magent.py | 2.8K 94L | cli; fn:buildParser,runDoctor,runSecrets,+4
 - Makefile | 1.5K 33L
 - node_setup.py | 2.0K 60L | cli; fn:main
-- openclaw_releases.py | 8.0K 241L | cli; fn:clean_bullet_text,is_relevant_change,extract_sections_from_markdown,+2
-- openclaw_test.py | 6.0K 169L | cli; fn:loadLocalEnv,resolveTestPrompt,buildParser,+1
+- openclaw_releases.py | 10.0K 294L | cli; fn:cleanBulletText,isRelevantChange,extractSections,+5
+- openclaw_test.py | 6.1K 176L | cli; fn:loadLocalEnv,resolveTestPrompt,buildParser,+1
 - orchestrate.py | 1.8K 58L | cli; fn:buildParser,main
-- parse_prompts_gem.py | 4.4K 132L | cli; fn:buildParser,formatTimestamp,main
+- parse_prompts_gem.py | 5.8K 178L | cli; fn:buildParser,formatTimestamp,resolveSessionDir,+1
 - postgres_analysis.py | 6.5K 194L | cli; fn:buildParser,main
 - profile_ssd_clusters.py | 3.3K 96L | cli; fn:buildParser,buildTree,main
-- pull_sync.py | 2.3K 73L | cli; fn:buildParser,main
+- pull_sync.py | 3.0K 94L | cli; fn:buildParser,main
 - requirements.txt | 236B 19L
-- setup_plane.sh | 7.1K 170L
-- sync_cluster.py | 4.2K 134L | cli; fn:getLocalIp,buildParser,main
+- setup_plane.sh | 7.2K 170L
+- sync_cluster.py | 4.2K 140L | cli; fn:getLocalIp,buildParser,main
 - sysprofile.py | 13.9K 432L | cli; fn:platform_details,main
 - todo.py | 1.4K 48L | cli; fn:main
 - verify_shutdown.py | 2.9K 92L | cli; fn:buildParser,main
@@ -47,21 +49,17 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/bin/demos (1 files, 5.9K)
 - competitor_research.py | 5.9K 141L | cli; fn:demo_searcher,demo_fetcher,demo_browser
 
-## agent/docs (10 files, 126.6K)
+## agent/docs (10 files, 143.3K)
 - AGENTS.md | 4.8K 71L
-- AUDIT_ARGON_P0.md | 5.6K 86L
-- CHANGELOG.md | 10.4K 230L
-- CLI.md | 14.8K 311L
+- AUDIT_ARGON_P0.md | 7.7K 119L
+- CHANGELOG.md | 13.5K 292L
+- CLI.md | 15.5K 326L
 - CORE.files | 1.2K bin
-- DECISIONS.md | 18.7K 325L
-- DESIGN.md | 13.2K 200L
-- IMPLEMENTATION.md | 11.0K 190L
-- INTERFACE.md | 46.7K 356L
+- DECISIONS.md | 20.7K 357L
+- DESIGN.md | 13.5K 204L
+- IMPLEMENTATION.md | 13.2K 226L
+- INTERFACE.md | 53.1K 398L
 - Makefile | 260B 12L
-
-## agent/docs/legacy (2 files, 12.6K)
-- index.html | 8.2K 122L
-- index.md | 4.4K 82L
 
 ## agent/features (2 files, 4.1K)
 - DECISIONS.md | 2.1K 36L
@@ -87,14 +85,14 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/features/kasa/assets/visualizers/grafana/datasources (1 files, 207B)
 - datasources.yaml | 207B 12L
 
-## agent/features/kasa/bin (7 files, 23.6K)
+## agent/features/kasa/bin (7 files, 25.7K)
 - disk_telemetry.py | 3.4K 106L | cli; fn:getAttachedUuids,main
 - gpu_telemetry.py | 5.8K 158L | cli; fn:get_host_ram_mb,get_host_cpu_util,poll_nvidia,+1
 - kasa_alert.sh | 1.8K 57L
-- manage_electricity_price.py | 4.9K 133L | cli; fn:parse_args,dump_history,verify_write,+1
+- manage_electricity_price.py | 6.2K 181L | cli; fn:parse_args,dump_history,verify_write,+1
 - power_kasa.py | 1.5K 47L | cli; fn:is_control_plane,get_hardware_registry,save_device_registry,+1
 - ssd_info.sh | 878B 28L
-- stress.py | 5.4K 172L | cli; fn:getKasaWatts,getNodeCpuCount,buildCpuSteps,+2
+- stress.py | 6.1K 209L | cli; fn:getKasaWatts,getNodeCpuCount,buildCpuSteps,+2
 
 ## agent/features/kasa/data (1 files, 1.1K)
 - alerts.yaml | 1.1K 30L
@@ -105,13 +103,14 @@ Scope: agent | Listed Files: 365 (3.06M)
 - IMPLEMENTATION.md | 2.5K 53L
 - ROADMAP.md | 1.9K 47L
 
-## agent/lib/python/mxy/agent/core (9 files, 127.4K)
+## agent/lib/python/mxy/agent/core (10 files, 152.8K)
 - __init__.py | 230B 7L
 - AgentCli.py | 24.3K 562L | ✓test; cls:AgentCli(11m:buildParser,collectDoctorReport,runDoctor,buildSecretsParser,runSecrets,buildTopologyParser,runTopology,buildHarnessParser,+3)
-- ClusterRepoPlan.py | 10.4K 277L | ✓test; cls:ClusterRepoPlan(10m:loadRepoSpecs,repoIds,sshBaseCmd,rsyncSshCmd,buildRsyncCmd,localSpecs,remoteSpecs,buildGitProbeCmd,+2)
-- ClusterSyncer.py | 21.8K 536L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
+- ClusterRepoPlan.py | 15.8K 412L | ✓test; cls:ClusterRepoPlan(11m:loadRepoSpecs,repoIds,sshBaseCmd,rsyncSshCmd,buildRsyncCmd,localSpecs,remoteSpecs,buildGitProbeCmd,+3)
+- ClusterSyncer.py | 23.5K 573L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
 - EnvInstantiator.py | 11.0K 304L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
-- HostPaths.py | 12.2K 318L | ✓test; cls:HostPaths(13m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveExternalDir,resolveSecretsDir,+5)
+- FarmEnvBootstrapper.py | 16.3K 417L | ✓test; cls:FarmEnvBootstrapper(8m:resolveSshKey,loadProfile,filterNodes,buildRemoteScript,parseTelemetry,bootstrapNode,renderSummaryTable,bootstrapCluster)
+- HostPaths.py | 14.2K 376L | ✓test; cls:HostPaths(15m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveLocalOverlayDir,resolveExternalDir,+7)
 - NodeOrchestrator.py | 17.6K 440L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
 - RunnerEnvSeeder.py | 15.7K 396L | ✓test; cls:RunnerEnvSeeder(9m:isAmdApuLinux,readDacIp,resolveVllmModel,seedOllama,seedVllm,seedLitellm,seedMedia,seedOpenclaw,+1)
 - SecretStore.py | 14.1K 393L | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
@@ -126,13 +125,14 @@ Scope: agent | Listed Files: 365 (3.06M)
 - HardwareRegistry.py | 5.7K 154L | ✓test; cls:HardwareRegistry(7m:hardwareDir,loadRaw,saveDevice,buildDevice,loadDevices,findNode,mapProfileNodes)
 - KasaTelemetry.py | 12.2K 303L | ✓test; cls:_FallbackDeviceType(0m),_FallbackModule(0m),+2
 
-## agent/lib/python/mxy/agent/services (6 files, 94.5K)
+## agent/lib/python/mxy/agent/services (7 files, 119.1K)
 - __init__.py | 269B 7L
-- GatewayConfigPatcher.py | 21.3K 551L | ✓test; cls:GatewayConfigPatcher(9m:resolveAgentTools,resolveGatewayToken,loadRuntimeSettings,resolveRoutingProfile,provisionPlugin,applyBaselineConfig,discoverAgents,scrubLegacyPluginPaths,+1)
+- GatewayConfigPatcher.py | 23.1K 606L | ✓test; cls:GatewayConfigPatcher(9m:resolveAgentTools,resolveGatewayToken,loadRuntimeSettings,resolveRoutingProfile,provisionPlugin,applyBaselineConfig,discoverAgents,scrubLegacyPluginPaths,+1)
 - HarnessComparator.py | 25.4K 646L | ✓test; cls:HarnessComparator(9m:evalsRoot,listCases,loadCase,parseContenderSpec,stageSandbox,evaluateClone,runComparison,formatComparisonTable,+1)
 - HarnessService.py | 13.7K 344L | ✓test; cls:HarnessService(8m:resolveFarmConfig,buildRunner,listProviders,doctor,resolveTaskRequest,runTask,formatProvidersTable,formatDoctorText)
 - LitellmRuntimePatcher.py | 25.2K 655L | ✓test; cls:LitellmRuntimePatcher(12m:chunkedEncodeQueries,extractDeclaredTools,parseToolPayload,coerceToolCallResponse,buildInterceptorClass,expandComputeDeployments,buildLocalTierCostEntries,buildFilteredCostMap,+4)
 - ServiceProbe.py | 8.5K 223L | ✓test; cls:ServiceProbe(6m:fromProviderSpec,resolveLogPath,resolvePidPath,status,isRunning,logs)
+- VllmPuller.py | 22.9K 613L | ✓test; cls:_UnixDockerConnection(1m),_CrossHostAuthRedirect(1m),+1
 
 ## agent/lib/python/mxy/agent/taxonomy (4 files, 42.1K)
 - __init__.py | 234B 7L
@@ -149,7 +149,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/acoustic-runners/stableaudio (4 files, 2.4K)
 - docker-compose.amd.yml | 237B 9L
 - docker-compose.nvidia.yml | 199B 9L
-- docker-compose.yml | 706B 24L
+- docker-compose.yml | 713B 24L
 - Makefile | 1.3K 31L
 
 ## agent/services/browsers (2 files, 1.5K)
@@ -159,10 +159,10 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/browsers/agentbrowser (1 files, 874B)
 - index.md | 874B 18L
 
-## agent/services/browsers/browseruse (3 files, 3.1K)
-- docker-compose.yml | 827B 27L
+## agent/services/browsers/browseruse (3 files, 3.0K)
+- docker-compose.yml | 826B 27L
 - index.md | 1.1K 22L
-- Makefile | 1.2K 29L
+- Makefile | 1.1K 23L
 
 ## agent/services/browsers/hyperbrowser (1 files, 816B)
 - index.md | 816B 18L
@@ -195,7 +195,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 - index.md | 1.1K 21L
 
 ## agent/services/caches/redis (3 files, 3.4K)
-- docker-compose.yml | 784B 31L
+- docker-compose.yml | 787B 31L
 - index.md | 1.4K 27L
 - Makefile | 1.2K 28L
 
@@ -243,8 +243,8 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/collectors/prometheus-agent (1 files, 50B)
 - index.md | 50B 3L
 
-## agent/services/collectors/telegraf (5 files, 5.5K)
-- docker-compose.yml | 1.5K 37L
+## agent/services/collectors/telegraf (5 files, 5.6K)
+- docker-compose.yml | 1.6K 43L
 - Dockerfile | 747B 19L
 - index.md | 555B 13L
 - Makefile | 1.2K 28L
@@ -256,11 +256,11 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/diffusion-runners (1 files, 254B)
 - Makefile | 254B 9L
 
-## agent/services/diffusion-runners/comfyui (4 files, 2.8K)
+## agent/services/diffusion-runners/comfyui (4 files, 3.2K)
 - docker-compose.amd.yml | 234B 9L
 - docker-compose.nvidia.yml | 196B 9L
-- docker-compose.yml | 1008B 28L
-- Makefile | 1.4K 33L
+- docker-compose.yml | 1.3K 30L
+- Makefile | 1.5K 34L
 
 ## agent/services/events (2 files, 334B)
 - index.md | 94B 12L
@@ -282,10 +282,10 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/fetchers/browseai (1 files, 786B)
 - index.md | 786B 17L
 
-## agent/services/fetchers/crawl4ai (3 files, 3.0K)
-- docker-compose.yml | 891B 31L
+## agent/services/fetchers/crawl4ai (3 files, 2.9K)
+- docker-compose.yml | 888B 31L
 - index.md | 969B 19L
-- Makefile | 1.2K 30L
+- Makefile | 1.1K 24L
 
 ## agent/services/fetchers/firecrawl (1 files, 889B)
 - index.md | 889B 18L
@@ -306,8 +306,8 @@ Scope: agent | Listed Files: 365 (3.06M)
 - index.md | 360B 13L
 - Makefile | 200B 7L
 
-## agent/services/forwarders/fluentbit (4 files, 4.2K)
-- docker-compose.yml | 782B 21L
+## agent/services/forwarders/fluentbit (4 files, 4.4K)
+- docker-compose.yml | 960B 27L
 - fluent-bit.conf | 2.0K 54L
 - index.md | 347B 9L
 - Makefile | 1.1K 27L
@@ -345,22 +345,22 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/gateways/nullclaw (1 files, 1.1K)
 - index.md | 1.1K 21L
 
-## agent/services/gateways/openclaw (6 files, 19.5K)
+## agent/services/gateways/openclaw (6 files, 20.1K)
 - .gitignore | 8B 1L
 - auto_approve.py | 5.8K 188L | cli; fn:buildParser,isHeadless,getPendingUuids,+3
-- docker-compose.yml | 1.2K 26L
+- docker-compose.yml | 1.6K 37L
 - index.template.md | 344B 12L
-- Makefile | 7.5K 144L
+- Makefile | 7.8K 148L
 - patch_routing.py | 4.6K 153L | cli; fn:resolveAgentTools,buildParser,loadRuntimeSettings,+6
 
 ## agent/services/gateways/openclaw/bin (1 files, 8B)
 - .gitignore | 8B 1L
 
-## agent/services/gateways/openclaw/modules/routing (4 files, 17.7K)
-- lexical_predictive.js | 10.3K 275L | fn:logLine,clearJudgeCache,extractPromptText,+6
+## agent/services/gateways/openclaw/modules/routing (4 files, 19.3K)
+- lexical_predictive.js | 11.7K 309L | fn:logLine,clearJudgeCache,extractPromptText,+7
 - package.json | 23B 3L | json:dict(type)
 - pass_through.js | 553B 12L
-- semantic_predictive.js | 6.9K 185L | fn:cosineSimilarity,clearEmbeddingCache,getSkillEmbeddings,+1
+- semantic_predictive.js | 7.0K 195L | fn:cosineSimilarity,clearEmbeddingCache,getSkillEmbeddings,+1
 
 ## agent/services/gateways/picoclaw (1 files, 1.1K)
 - index.md | 1.1K 20L
@@ -374,9 +374,9 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/graphdbs (1 files, 243B)
 - Makefile | 243B 9L
 
-## agent/services/graphdbs/neo4j (2 files, 2.2K)
-- docker-compose.yml | 1.1K 34L
-- Makefile | 1.1K 29L
+## agent/services/graphdbs/neo4j (2 files, 2.3K)
+- docker-compose.yml | 1.2K 36L
+- Makefile | 1.1K 25L
 
 ## agent/services/iam (2 files, 327B)
 - index.md | 100B 12L
@@ -412,8 +412,8 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/loggers/signoz (1 files, 1.4K)
 - index.md | 1.4K 25L
 
-## agent/services/loggers/victorialogs (3 files, 3.3K)
-- docker-compose.yml | 651B 22L
+## agent/services/loggers/victorialogs (3 files, 3.5K)
+- docker-compose.yml | 859B 28L
 - index.md | 1.5K 28L
 - Makefile | 1.2K 26L
 
@@ -443,9 +443,9 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/proxies/litellm (7 files, 35.6K)
 - .gitignore | 13B 1L
 - config.yaml | 6.1K 198L
-- docker-compose.yml | 1.7K 39L
+- docker-compose.yml | 1.8K 45L
 - index.md | 1.7K 31L
-- Makefile | 3.0K 61L
+- Makefile | 2.9K 58L
 - utterances-agents.yaml | 9.7K 222L
 - utterances-tiers.yaml | 13.4K 184L
 
@@ -485,7 +485,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 - index.md | 44B 3L
 
 ## agent/services/reldbs/postgres (3 files, 3.8K)
-- docker-compose.yml | 959B 30L
+- docker-compose.yml | 962B 30L
 - init-roles.sh | 1.2K 29L
 - Makefile | 1.7K 37L
 
@@ -523,11 +523,11 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/runners/textgenwebui (1 files, 980B)
 - index.md | 980B 19L
 
-## agent/services/runners/vllm (4 files, 32.1K)
+## agent/services/runners/vllm (4 files, 17.7K)
 - docker-compose.yml | 6.8K 176L
 - index.md | 1.1K 22L
 - Makefile | 4.7K 105L
-- pull_models.py | 19.5K 561L | cli; cls:UnixDockerConnection(1m:connect),_CrossHostAuthRedirect(1m); fn:formatBytes,formatEta,parseImageRef,+10
+- pull_models.py | 5.1K 186L | cli; fn:formatBytes,formatEta,parseImageRef,+10
 
 ## agent/services/sandboxes (1 files, 672B)
 - index.md | 672B 24L
@@ -535,10 +535,10 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/sandboxes/docker (1 files, 1.2K)
 - index.md | 1.2K 23L
 
-## agent/services/sandboxes/docker-dood (3 files, 3.0K)
-- docker-compose.yml | 567B 19L
+## agent/services/sandboxes/docker-dood (3 files, 4.5K)
+- docker-compose.yml | 776B 27L
 - index.md | 1.2K 22L
-- Makefile | 1.3K 32L
+- Makefile | 2.6K 50L
 
 ## agent/services/sandboxes/e2b (1 files, 24B)
 - index.md | 24B 3L
@@ -546,9 +546,9 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/sandboxes/firecracker (1 files, 40B)
 - index.md | 40B 3L
 
-## agent/services/sandboxes/gvisor (2 files, 1.1K)
+## agent/services/sandboxes/gvisor (2 files, 1.7K)
 - index.md | 30B 3L
-- Makefile | 1.1K 27L
+- Makefile | 1.7K 50L
 
 ## agent/services/searchers (2 files, 378B)
 - index.md | 138B 21L
@@ -567,7 +567,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 - index.md | 46B 3L
 
 ## agent/services/searchers/searxng (3 files, 3.0K)
-- docker-compose.yml | 800B 27L
+- docker-compose.yml | 803B 27L
 - index.md | 32B 3L
 - Makefile | 2.2K 33L
 
@@ -597,7 +597,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 - Makefile | 248B 9L
 
 ## agent/services/speech-runners/kokoro (2 files, 1.7K)
-- docker-compose.yml | 662B 22L
+- docker-compose.yml | 669B 22L
 - Makefile | 1.0K 24L
 
 ## agent/services/tracers (2 files, 372B)
@@ -638,8 +638,8 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/tsdbs/timescaledb (1 files, 490B)
 - index.md | 490B 12L
 
-## agent/services/tsdbs/victoriametrics (3 files, 2.7K)
-- docker-compose.yml | 701B 22L
+## agent/services/tsdbs/victoriametrics (3 files, 3.0K)
+- docker-compose.yml | 909B 28L
 - index.md | 890B 18L
 - Makefile | 1.2K 26L
 
@@ -650,9 +650,9 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/vectordbs (1 files, 245B)
 - Makefile | 245B 9L
 
-## agent/services/vectordbs/qdrant (2 files, 1.5K)
-- docker-compose.yml | 500B 19L
-- Makefile | 998B 27L
+## agent/services/vectordbs/qdrant (2 files, 1.8K)
+- docker-compose.yml | 904B 27L
+- Makefile | 944B 23L
 
 ## agent/services/visualizers (2 files, 1.3K)
 - index.md | 1.0K 30L
@@ -661,7 +661,7 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/visualizers/chronograf (1 files, 38B)
 - index.md | 38B 3L
 
-## agent/services/visualizers/grafana (3 files, 3.5K)
+## agent/services/visualizers/grafana (3 files, 3.6K)
 - docker-compose.yml | 1.9K 45L
 - index.md | 575B 13L
 - Makefile | 1.1K 27L
@@ -678,18 +678,16 @@ Scope: agent | Listed Files: 365 (3.06M)
 ## agent/services/visualizers/signoz (1 files, 30B)
 - index.md | 30B 3L
 
-## agent/tests/javascript (1 files, 8.3K)
-- TestOpenclawRouting.test.mjs | 8.3K 252L
+## agent/tests/javascript (1 files, 11.3K)
+- TestOpenclawRouting.test.mjs | 11.3K 328L
 
-## agent/tests/python (1 files, 7.8K)
-- TestMagentHarness.py | 7.8K 212L | cli; cls:_MockHarnessService(6m),TestMagentHarness(4m)
-
-## agent/tests/python/mxy/agent/core (8 files, 109.0K)
-- TestAgentCli.py | 7.3K 175L | cli; cls:_FakeHarnessSvc(6m),TestAgentCli(8m)
-- TestClusterRepoPlan.py | 6.0K 139L | cli; cls:TestClusterRepoPlan(8m)
-- TestClusterSyncer.py | 16.6K 424L | cli; cls:TestClusterSyncer(13m)
-- TestEnvInstantiator.py | 15.8K 361L | cli; cls:TestEnvInstantiator(11m)
-- TestHostPaths.py | 10.8K 264L | cli; cls:TestHostPaths(15m)
+## agent/tests/python/mxy/agent/core (9 files, 136.0K)
+- TestAgentCli.py | 12.0K 301L | cli; cls:_FakeHarnessSvc(6m),_FakeComparator(3m),+1
+- TestClusterRepoPlan.py | 8.2K 184L | cli; cls:TestClusterRepoPlan(11m)
+- TestClusterSyncer.py | 21.2K 535L | cli; cls:TestClusterSyncer(16m)
+- TestEnvInstantiator.py | 20.0K 437L | cli; cls:TestEnvInstantiator(12m)
+- TestFarmEnvBootstrapper.py | 9.5K 238L | cli; cls:TestFarmEnvBootstrapper(9m)
+- TestHostPaths.py | 12.6K 308L | cli; cls:TestHostPaths(16m)
 - TestNodeOrchestrator.py | 25.9K 603L | cli; cls:TestNodeOrchestrator(13m)
 - TestRunnerEnvSeeder.py | 14.9K 317L | cli; cls:TestRunnerEnvSeeder(10m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
@@ -703,25 +701,15 @@ Scope: agent | Listed Files: 365 (3.06M)
 - TestHardwareRegistry.py | 6.8K 144L | cli; cls:TestHardwareRegistry(7m)
 - TestKasaTelemetry.py | 8.3K 233L | cli; cls:_FakeEnergy(0m),_FakePlug(0m),+5
 
-## agent/tests/python/mxy/agent/services (5 files, 61.3K)
-- TestGatewayConfigPatcher.py | 11.1K 271L | cli; cls:TestGatewayConfigPatcher(9m)
-- TestHarnessComparator.py | 9.8K 234L | cli; cls:_FakeEvalHarnessService(1m),TestHarnessComparator(4m)
+## agent/tests/python/mxy/agent/services (6 files, 73.9K)
+- TestGatewayConfigPatcher.py | 15.0K 348L | cli; cls:TestGatewayConfigPatcher(11m)
+- TestHarnessComparator.py | 9.9K 237L | cli; cls:_FakeEvalHarnessService(1m),TestHarnessComparator(4m)
 - TestHarnessService.py | 12.8K 311L | cli; cls:_FakeRunner(3m),TestHarnessService(10m)
 - TestLitellmRuntimePatcher.py | 14.0K 321L | cli; cls:TestLitellmRuntimePatcher(14m)
 - TestServiceProbe.py | 13.7K 345L | cli; cls:TestServiceProbe(11m)
+- TestVllmPuller.py | 8.5K 187L | cli; cls:TestVllmPuller(10m)
 
 ## agent/tests/python/mxy/agent/taxonomy (3 files, 29.5K)
 - TestClusterPlanner.py | 14.0K 353L | cli; cls:TestClusterPlanner(8m)
 - TestDocCompiler.py | 7.7K 190L | cli; cls:TestDocCompiler(7m)
 - TestServiceCatalog.py | 7.8K 185L | cli; cls:TestServiceCatalog(8m)
-
-## agent/tmp (9 files, 1.74M)
-- metaclaw.txt | 257.9K 6441L
-- metaclaw2.txt | 293.9K 6758L
-- metaclaw3.txt | 265.3K 6453L
-- metaclaw4.txt | 268.1K 6109L
-- metaclaw5.txt | 277.4K 6257L
-- metaclaw6.txt | 199.5K 4858L
-- metaclaw6.txt~ | 207.1K bin
-- metaclaw7.txt | 7.7K 184L
-- metaclaw7.txt~ | 7.7K bin

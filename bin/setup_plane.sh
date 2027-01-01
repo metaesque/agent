@@ -28,19 +28,19 @@ if [ "$1" = "--deploy" ]; then
     echo "# META(AGENT) REMOTE DEPLOYMENT ORCHESTRATOR"
     echo "################################################################################"
     echo "[1/4] Copying bootstrap script to $TARGET..."
-    if ! scp "$SCRIPT_PATH" "$TARGET:/tmp/setup_plane.sh"; then
+    if ! scp -o StrictHostKeyChecking=accept-new "$SCRIPT_PATH" "$TARGET:/tmp/setup_plane.sh"; then
         echo "FATAL ERROR: Failed to copy setup script to $TARGET."
         exit 1
     fi
 
     echo "[2/4] Executing Phase 1 (System, Git Worktrees, Docker) on $TARGET..."
-    if ! ssh -t "$TARGET" "bash /tmp/setup_plane.sh --phase1 $NEW_HOSTNAME"; then
+    if ! ssh -o StrictHostKeyChecking=accept-new -t "$TARGET" "bash /tmp/setup_plane.sh --phase1 $NEW_HOSTNAME"; then
         echo "FATAL ERROR: Phase 1 execution failed on $TARGET."
         exit 1
     fi
 
     echo "[3/4] Reconnecting with refreshed group memberships for Phase 2 (Tailscale)..."
-    if ! ssh -t "$TARGET" "bash /tmp/setup_plane.sh --phase2"; then
+    if ! ssh -o StrictHostKeyChecking=accept-new -t "$TARGET" "bash /tmp/setup_plane.sh --phase2"; then
         echo "FATAL ERROR: Phase 2 (Tailscale) failed on $TARGET."
         exit 1
     fi
@@ -51,7 +51,7 @@ if [ "$1" = "--deploy" ]; then
     read -r -p "SSH into Control Node now to run 'make setup'? [y/N]: " ssh_choice
     if [[ "$ssh_choice" =~ ^[Yy]$ ]]; then
         read -r -p "Enter Control Node SSH target (e.g., operator@control): " control_target
-        ssh -t "$control_target" "cd ~/workspace/src/projects/agent && make setup"
+        ssh -o StrictHostKeyChecking=accept-new -t "$control_target" "cd ~/workspace/src/projects/agent && make setup"
     else
         echo "Run 'make setup' on your Control Node to register $NEW_HOSTNAME."
     fi

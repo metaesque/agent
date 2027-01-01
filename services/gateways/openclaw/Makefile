@@ -77,9 +77,13 @@ patch:
 	@docker start $(SERVICE_NAME) >/dev/null
 	@echo "[$(SERVICE_TITLE)] Awaiting patched gateway health..."
 	@$(MAKE) --no-print-directory wait-healthy
-	@if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
-		echo "[$(SERVICE_TITLE)] Configuring Tailscale Serve for secure HTTPS remote access..."; \
-		sudo tailscale serve --bg $${OPENCLAW_PORT:-18789} || true; \
+	@if [ "$${OPENCLAW_ENABLE_TAILSCALE_SERVE:-false}" = "true" ]; then \
+		if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
+			echo "[$(SERVICE_TITLE)] Configuring opt-in Tailscale Serve for HTTPS remote access..."; \
+			sudo tailscale serve --bg $${OPENCLAW_PORT:-18789} || true; \
+		fi; \
+	else \
+		echo "[$(SERVICE_TITLE)] Tailscale Serve disabled (set OPENCLAW_ENABLE_TAILSCALE_SERVE=true to opt in)."; \
 	fi
 
 sync:
@@ -104,10 +108,10 @@ gui:
 		exit 1; \
 	fi; \
 	PORT_VAL="$${OPENCLAW_PORT:-18789}"; \
-	URL="http://127.0.0.1:$$PORT_VAL/?token=$$TOKEN"; \
-	if command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
+	URL="http://127.0.0.1:$$PORT_VAL/#token=$$TOKEN"; \
+	if [ "$${OPENCLAW_ENABLE_TAILSCALE_SERVE:-false}" = "true" ] && command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; then \
 		TS_DNS=$$(tailscale status --json | $(PYTHON_BIN) -c "import sys, json; print(json.load(sys.stdin).get('Self', {}).get('DNSName', '').rstrip('.'))"); \
-		if [ -n "$$TS_DNS" ]; then URL="https://$$TS_DNS/?token=$$TOKEN"; fi; \
+		if [ -n "$$TS_DNS" ]; then URL="https://$$TS_DNS/#token=$$TOKEN"; fi; \
 	fi; \
 	$(PYTHON_BIN) "$(SERVICE_SRC_DIR)/auto_approve.py" "$$URL"
 

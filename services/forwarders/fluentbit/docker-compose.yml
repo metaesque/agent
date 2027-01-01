@@ -12,10 +12,16 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - ${METACLAW_ROOT:-/home/operator/repo}:/metaclaw:ro
       - ${AGENT_STATE_DIR:-/home/operator/state/agent}:/state/agent:ro
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa fluent-bit /proc/1/cmdline || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
-      - shared-network
+      - openclaw-archive
 
 networks:
-  shared-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-archive:
+    name: ${NETWORK_ARCHIVE:-openclaw-archive}
     external: true

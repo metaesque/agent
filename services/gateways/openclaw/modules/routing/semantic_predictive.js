@@ -12,6 +12,7 @@ import {
     logLine,
     resolveAgentId,
     resolveModelOverride,
+    resolveProxyConfig,
 } from './lexical_predictive.js';
 
 const memoryVectorCache = new Map();
@@ -41,12 +42,12 @@ export function clearEmbeddingCache() {
 }
 
 /** Request embedding vectors from LiteLLM proxy for an ordered array of texts. */
-async function requestEmbeddings(texts, proxyUrl, masterKey, embedModel, fetchFn) {
+async function requestEmbeddings(texts, proxyUrl, apiKey, embedModel, fetchFn) {
     const response = await fetchFn(`${proxyUrl}/embeddings`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${masterKey}`,
+            Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({ model: embedModel, input: texts }),
     });
@@ -67,6 +68,7 @@ export async function getSkillEmbeddings(routingMeta, options = {}) {
     if (entries.length === 0) return [];
 
     const env = options.env || process.env;
+    const logFn = options.logFn || logLine;
     const rawModel = String(env.OPENCLAW_ROUTER_EMBEDDING_MODEL || 'prompt-embedding-model').trim();
     const embedModel = rawModel.replace(/^litellm\//, '');
     const digest = crypto
@@ -89,15 +91,18 @@ export async function getSkillEmbeddings(routingMeta, options = {}) {
         // Compute fresh embeddings below.
     }
 
-    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
-    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
+    const proxyCfg = resolveProxyConfig(env);
     const fetchFn = options.fetchFn || globalThis.fetch;
-    if (!masterKey || typeof fetchFn !== 'function') return [];
+    if (!proxyCfg.ok || typeof fetchFn !== 'function') {
+        const reason = proxyCfg.ok ? 'fetch unavailable' : proxyCfg.reason;
+        logFn(`[ROUTING] Fail-closed embeddings: ${reason}.`);
+        return [];
+    }
 
     const vectors = await requestEmbeddings(
         entries.map(([, meta]) => meta.skill_signature.trim()),
-        proxyUrl,
-        masterKey,
+        proxyCfg.proxyUrl,
+        proxyCfg.apiKey,
         embedModel,
         fetchFn,
     );
@@ -126,17 +131,22 @@ export async function matchSemanticAgent(event, ctx, options = {}) {
     const userPrompt = extractPromptText(event?.currentUserMessage ?? event?.prompt ?? event);
     if (!userPrompt || /\bheartbeat\b/.test(userPrompt.toLowerCase())) return null;
 
-    const proxyUrl = String(env.OPENAI_BASE_URL || 'http://active-proxy:4000/v1').replace(/\/+$/, '');
-    const masterKey = String(env.ACTIVE_PROXY_KEY || '').trim();
+    const proxyCfg = resolveProxyConfig(env);
     const fetchFn = options.fetchFn || globalThis.fetch;
-    if (!masterKey || typeof fetchFn !== 'function') return null;
+    if (!proxyCfg.ok || typeof fetchFn !== 'function') {
+        const reason = proxyCfg.ok ? 'fetch unavailable' : proxyCfg.reason;
+        logFn(`[ROUTING] Fail-closed semantic match: ${reason}.`);
+        return null;
+    }
 
     const rawModel = String(env.OPENCLAW_ROUTER_EMBEDDING_MODEL || 'prompt-embedding-model').trim();
     const embedModel = rawModel.replace(/^litellm\//, '');
     const records = await getSkillEmbeddings(routingMeta, options);
     if (records.length === 0) return null;
 
-    const [promptVec] = await requestEmbeddings([userPrompt], proxyUrl, masterKey, embedModel, fetchFn);
+    const [promptVec] = await requestEmbeddings(
+        [userPrompt], proxyCfg.proxyUrl, proxyCfg.apiKey, embedModel, fetchFn,
+    );
     const threshold = Number(env.OPENCLAW_SEMANTIC_THRESHOLD || 0.70) || 0.70;
 
     let bestId = '';

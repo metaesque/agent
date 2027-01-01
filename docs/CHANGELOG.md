@@ -3,6 +3,29 @@
 Chronological record of architectural, security, orchestration, and hardware
 enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
 
+## [2026-12-31] - Local Overlay Sparse Sync & Transactional Farm Bootstrap
+
+### Added
+
+- **Private Local Overlay Sync and Sparse-Checkout Support:** Added
+  HostPaths.resolveLocalOverlayDir, ClusterRepoPlan.buildLocalOverlayCmd
+  (cone sparse-checkout initializing config and agent directories on headless
+  farm nodes), optional local overlay fast-forward and SHA parity tracking in
+  ClusterSyncer, and --local-url, --sparse-dirs, and --skip-local flags on
+  agent/bin/pull_sync.py with 1:1 mocked unit tests.
+- **Transactional Farm Environment Bootstrapper:** Added
+  mxy.agent.core.FarmEnvBootstrapper and zero-CWD CLI
+  agent/bin/bootstrap_farm_env.py (--dry-run default and --apply over native
+  accept-new OpenSSH) to verify or install uv, preserve one-time
+  ~/.bashrc.pre-mxy backups, atomically migrate ~/.bashrc from legacy
+  source bin/.venv/bin/activate lines to METAXY_ROOT plus config/init.sh, and
+  run remote make install-env && make check-env with 80-column TextTable
+  telemetry and 1:1 offline tests.
+- **Dependency Hygiene Manifest and Operations Docs:** Added
+  agent/requirements.txt declaring PyYAML, playwright, and requests, and
+  documented bootstrap and local overlay runbooks across IMPLEMENTATION.md,
+  DESIGN.md, DECISIONS.md (ADR 14), and CHANGELOG.md.
+
 ## [2026-12-30] - Step 5C Storage/Conduits OO, magent CLI, & Legacy Docs
 
 ### Added
@@ -228,3 +251,42 @@ enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
   headless bare-metal Tailscale (.metal) from container teardown, detached
   Ollama from SSH SIGHUP via nohup with closed stdin, and automated initial
   OpenClaw gateway patching with 600-second local cold-start timeouts.
+
+## [2026-12-31] - Sprint agent-s5e-clean: VllmPuller, SSH/Kasa/CLI Hygiene, & Purge
+
+### Added
+
+- **VllmPuller Service Extraction and 1:1 Tests:** Extracted
+  mxy.agent.services.VllmPuller from services/runners/vllm/pull_models.py with
+  /mnt/cluster/ext peer shard discovery, reduced pull_models.py to a thin
+  zero-CWD delegate, and added offline Seatbelt unit tests in
+  tests/python/mxy/agent/services/TestVllmPuller.py.
+- **Centralized TSDB URL Resolution:** Added HostPaths.resolveTsdbUrl (merging
+  environ, state/agent/.env, state/agent/.env.cluster, and legacy root .env)
+  with TestHostPaths coverage inside the 16-method OO cap.
+
+### Changed
+
+- **Zero-CWD <=90L CLI Refactors:** Refactored bin/create_modelfile.py to
+  isolate temporary Modelfiles in TemporaryDirectory, split
+  bin/openclaw_releases.py under <=90L functions writing to
+  state/agent/openclaw_releases.md by default, and anchored
+  bin/parse_prompts_gem.py to HostPaths.resolveTargetStateDir with legacy
+  fallback.
+- **Folded Harness CLI Test Coverage:** Merged all four harness CLI verb tests
+  (doctor, list, run, runcmp) from tests/python/TestMagentHarness.py into
+  tests/python/mxy/agent/core/TestAgentCli.py.
+
+### Fixed
+
+- **SSH Accept-New and Kasa TSDB Hardening:** Replaced
+  StrictHostKeyChecking=no with StrictHostKeyChecking=accept-new across
+  bin/sync_cluster.py, bin/cluster_exec.py, bin/fetch_hardware_state.py,
+  bin/setup_plane.sh, and features/kasa/bin/stress.py, and rewired
+  features/kasa/bin/{manage_electricity_price,stress}.py to
+  HostPaths.resolveTsdbUrl.
+- **Legacy Make Target Purge and judge.yaml Repair:** Removed dead newcode.py
+  targets (newcode, txt, core, cw, wksp, docfiles, cfg) from agent/Makefile and
+  services/proxies/litellm/Makefile, and updated
+  .workspace.template/agents/judge.yaml to target judge-model with an empty
+  registered tool list.

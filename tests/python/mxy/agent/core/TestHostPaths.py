@@ -136,6 +136,29 @@ class TestHostPaths(unittest.TestCase):
                 parent / "config",
             )
 
+    def test_resolveLocalOverlayDir(self) -> None:
+        """Prefer METAXY_ROOT/local, then PROJECTS_ROOT/local/.git, else parent."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            parent, agent_root = self._scaffoldNested(base)
+            self.assertEqual(
+                core.HostPaths.resolveLocalOverlayDir(agent_root, environ={}),
+                parent / "local",
+            )
+            proj_local = parent / "workspace" / "src" / "projects" / "local"
+            (proj_local / ".git").mkdir(parents=True)
+            self.assertEqual(
+                core.HostPaths.resolveLocalOverlayDir(agent_root, environ={}),
+                proj_local,
+            )
+            custom_root = base / "custom_mxy"
+            self.assertEqual(
+                core.HostPaths.resolveLocalOverlayDir(
+                    agent_root, environ={"METAXY_ROOT": str(custom_root)}
+                ),
+                custom_root / "local",
+            )
+
     def test_resolveExternalDir(self) -> None:
         """Resolve default external storage path under METACLAW_PARENT."""
         with tempfile.TemporaryDirectory() as td:
@@ -156,7 +179,7 @@ class TestHostPaths(unittest.TestCase):
             )
 
     def test_resolveStateDir(self) -> None:
-        """Resolve runtime state directory under METACLAW_PARENT/state."""
+        """Resolve state and state/agent directories under METACLAW_PARENT."""
         with tempfile.TemporaryDirectory() as td:
             base = Path(td).resolve()
             parent, agent_root = self._scaffoldNested(base)
@@ -164,12 +187,6 @@ class TestHostPaths(unittest.TestCase):
                 core.HostPaths.resolveStateDir(agent_root, environ={}),
                 parent / "state",
             )
-
-    def test_resolveAgentStateDir(self) -> None:
-        """Namespace Meta(Agent) runtime state under METACLAW_PARENT/state/agent."""
-        with tempfile.TemporaryDirectory() as td:
-            base = Path(td).resolve()
-            parent, agent_root = self._scaffoldNested(base)
             self.assertEqual(
                 core.HostPaths.resolveAgentStateDir(agent_root, environ={}),
                 parent / "state" / "agent",
@@ -257,6 +274,33 @@ class TestHostPaths(unittest.TestCase):
                     agent_root, "../external/metaclaw", agent_root, {}
                 ),
                 parent / "external" / "metaclaw",
+            )
+
+    def test_resolveTsdbUrl(self) -> None:
+        """Resolve VictoriaMetrics URL from env, .env.cluster, or loopback."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            parent, agent_root = self._scaffoldNested(base)
+            self.assertEqual(
+                core.HostPaths.resolveTsdbUrl(agent_root, environ={}),
+                "http://127.0.0.1:8428",
+            )
+            state_root = parent / "state" / "agent"
+            state_root.mkdir(parents=True, exist_ok=True)
+            (state_root / ".env.cluster").write_text(
+                "ACTIVE_TSDB_HOST=100.64.0.10\nVICTORIAMETRICS_PORT=8429\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                core.HostPaths.resolveTsdbUrl(agent_root, environ={}),
+                "http://100.64.0.10:8429",
+            )
+            self.assertEqual(
+                core.HostPaths.resolveTsdbUrl(
+                    agent_root,
+                    environ={"VICTORIAMETRICS_URL": "http://10.0.0.5:8428/"},
+                ),
+                "http://10.0.0.5:8428",
             )
 
 

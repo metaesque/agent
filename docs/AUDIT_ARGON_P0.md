@@ -3,8 +3,9 @@
 This document records the baseline security, routing, networking, and OPSEC
 defects identified during the onboarding audit of legacy Meta(Claw) into
 Meta(Agent) under PROJECTS_ROOT/agent. Items marked Mitigated in Phase 1 through
-Phase 3 reflect enforced controls in the repository; the Docker socket proxy
-item under P0-1 remains queued for a dedicated sandbox containment sprint.
+Phase 3 reflect enforced controls in the repository; Sprint agent-s5d-sec
+hardening items below close the remaining persona sync, hook validation, bridge
+segmentation, sandbox fail-closed, and service authentication gaps.
 
 ## P0 Findings (Critical Containment, Routing, and Network Exposure)
 
@@ -84,3 +85,35 @@ item under P0-1 remains queued for a dedicated sandbox containment sprint.
   public repository history verified by PublicLeakAuditor in strict mode, and
   routed dynamic packaging file lists in Phase 3 through
   METACLAW_PARENT/state/agent/.
+
+## Sprint agent-s5d-sec Hardening Mitigations
+
+- **Persona Bootstrap Sync and CLI Token Isolation:** Extended
+  GatewayConfigPatcher with _syncPersonaMarkdown to copy root bootstrap
+  Markdown and agent overlays into state/agent/scratch/{agent_id} while
+  preserving existing mutable MEMORY.md files, and removed the ACTIVE_PROXY_KEY
+  fallback from bin/openclaw_test.py so gateway tests require a dedicated
+  OPENCLAW_GATEWAY_TOKEN.
+- **Fail-Closed Routing Hooks, Fragment Tokens, and Opt-In Tailscale Serve:**
+  Added resolveProxyConfig in lexical_predictive.js and wired both lexical and
+  semantic hooks to fail closed without outbound fetch when OPENAI_BASE_URL or
+  ACTIVE_PROXY_KEY is missing, malformed, or placeholder. Switched OpenClaw GUI
+  launches from ?token= query strings to #token= URL fragments and gated
+  tailscale serve --bg behind OPENCLAW_ENABLE_TAILSCALE_SERVE=true (default
+  false).
+- **Fail-Closed gVisor and Docker-DooD Sandboxes:** Hardened gvisor/Makefile
+  so pre-up, up, apply, wait-healthy, and check-status exit non-zero when runsc
+  is absent or unregistered. Added pids_limit, mem_limit, and a rootfs/scratch
+  healthcheck to docker-dood/docker-compose.yml, rejected scratch mounts inside
+  METACLAW_WORKSPACE, and verified non-root user, cap_drop ALL, and
+  no-new-privileges:true in post-check-status.
+- **Three-Bridge Docker Segmentation and Exec Key Isolation:** Split the flat
+  openclaw-network into openclaw-control, openclaw-archive, and openclaw-exec
+  across agent/Makefile, agent/.env.template, services/.Makefile.service, and
+  all compose files. Removed master ACTIVE_PROXY_KEY from Crawl4AI and
+  BrowserUse in favor of optional scoped keys on openclaw-exec.
+- **Service Auth, APOC Lockdown, Healthchecks, and Headless Node Skip:**
+  Enforced SecretStore-backed QDRANT_API_KEY and ComfyUI HTTP Basic Auth,
+  disabled Neo4j APOC file import/export with a safe procedure allowlist,
+  ensured every service docker-compose.yml defines a healthcheck, and updated
+  agent/Makefile standalone test fallback to skip JS tests when node is absent.

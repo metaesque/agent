@@ -356,6 +356,82 @@ class TestEnvInstantiator(unittest.TestCase):
         self.assertTrue("--set-stdin" in setup_src)
         self.assertFalse("--set {" in setup_src)
 
+    def _assertComposeHardening(self, svc_root: Path) -> None:
+        """Verify universal healthchecks and 3-bridge network segmentation."""
+        import yaml
+
+        expected_nets = {
+            "fetchers/crawl4ai": {"openclaw-exec"},
+            "browsers/browseruse": {"openclaw-exec"},
+            "gateways/openclaw": {"openclaw-control", "openclaw-exec"},
+            "proxies/litellm": {"openclaw-control", "openclaw-exec"},
+            "forwarders/fluentbit": {"openclaw-archive"},
+            "loggers/victorialogs": {"openclaw-archive"},
+            "tsdbs/victoriametrics": {"openclaw-archive"},
+            "visualizers/grafana": {"openclaw-archive"},
+            "vectordbs/qdrant": {"openclaw-control"},
+            "graphdbs/neo4j": {"openclaw-control"},
+            "reldbs/postgres": {"openclaw-control"},
+            "caches/redis": {"openclaw-control"},
+            "searchers/searxng": {"openclaw-control"},
+            "diffusion-runners/comfyui": {"openclaw-control"},
+            "acoustic-runners/stableaudio": {"openclaw-control"},
+            "speech-runners/kokoro": {"openclaw-control"},
+        }
+        compose_files = sorted(svc_root.rglob("docker-compose.yml"))
+        self.assertTrue(len(compose_files) >= len(expected_nets))
+        for cf in compose_files:
+            rel = cf.parent.relative_to(svc_root).as_posix()
+            raw = cf.read_text(encoding="utf-8")
+            self.assertFalse("openclaw-network" in raw, f"Legacy bridge in {rel}")
+            doc = yaml.safe_load(raw) or {}
+            svcs = doc.get("services") or {}
+            has_hc = any("healthcheck" in (s or {}) for s in svcs.values())
+            self.assertTrue(has_hc, f"Missing healthcheck in {rel}")
+            if rel in expected_nets:
+                nets = set((doc.get("networks") or {}).keys())
+                self.assertEqual(nets, expected_nets[rel], f"Bridge mismatch in {rel}")
+
+    def test_flow_securityHardening(self) -> None:
+        """Verify bridge segmentation, service auth, sandboxes, and node skip."""
+        svc_root = PROJECT_ROOT / "services"
+        self._assertComposeHardening(svc_root)
+
+        c4_cmp = (svc_root / "fetchers/crawl4ai/docker-compose.yml").read_text("utf-8")
+        bu_cmp = (svc_root / "browsers/browseruse/docker-compose.yml").read_text("utf-8")
+        self.assertFalse("ACTIVE_PROXY_KEY" in c4_cmp)
+        self.assertFalse("ACTIVE_PROXY_KEY" in bu_cmp)
+        self.assertTrue("CRAWL4AI_LLM_API_KEY" in c4_cmp)
+        self.assertTrue("BROWSERUSE_LLM_API_KEY" in bu_cmp)
+
+        qd_cmp = (svc_root / "vectordbs/qdrant/docker-compose.yml").read_text("utf-8")
+        qd_tpl = (svc_root / "vectordbs/qdrant/.env.template").read_text("utf-8")
+        self.assertTrue("QDRANT__SERVICE__API_KEY=" in qd_cmp)
+        self.assertTrue("QDRANT_API_KEY=change_me_to_AUTO_PASSWORD" in qd_tpl)
+
+        cf_cmp = (svc_root / "diffusion-runners/comfyui/docker-compose.yml").read_text("utf-8")
+        cf_tpl = (svc_root / "diffusion-runners/comfyui/.env.template").read_text("utf-8")
+        self.assertTrue("WEB_ENABLE_AUTH=true" in cf_cmp)
+        self.assertTrue("COMFYUI_AUTH_PASSWORD=change_me_to_AUTO_PASSWORD" in cf_tpl)
+
+        n4_cmp = (svc_root / "graphdbs/neo4j/docker-compose.yml").read_text("utf-8")
+        self.assertTrue("NEO4J_apoc_export_file_enabled=false" in n4_cmp)
+        self.assertTrue("NEO4J_apoc_import_file_enabled=false" in n4_cmp)
+        self.assertTrue("NEO4J_dbms_security_procedures_allowlist=" in n4_cmp)
+
+        gv_mk = (svc_root / "sandboxes/gvisor/Makefile").read_text("utf-8")
+        dd_mk = (svc_root / "sandboxes/docker-dood/Makefile").read_text("utf-8")
+        self.assertTrue("up:: verify-runsc" in gv_mk and "apply:: verify-runsc" in gv_mk)
+        self.assertTrue("no-new-privileges:true" in dd_mk and "CapDrop" in dd_mk)
+
+        oc_mk = (svc_root / "gateways/openclaw/Makefile").read_text("utf-8")
+        self.assertTrue("#token=" in oc_mk and "?token=" not in oc_mk)
+        self.assertTrue("OPENCLAW_ENABLE_TAILSCALE_SERVE" in oc_mk)
+
+        root_mk = (PROJECT_ROOT / "Makefile").read_text("utf-8")
+        self.assertTrue("NETWORK_CONTROL" in root_mk and "NETWORK_ARCHIVE" in root_mk)
+        self.assertTrue("NETWORK_EXEC" in root_mk and 'command -v "$(NODE)"' in root_mk)
+
 
 if __name__ == "__main__":
     unittest.main()

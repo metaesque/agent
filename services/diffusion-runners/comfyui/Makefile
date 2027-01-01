@@ -17,9 +17,10 @@ LOG_READY_SIGNAL = Starting server
 post-check-status:
 	@PROBE_HOST="$${MESH_BIND_IP:-127.0.0.1}"; \
 	PORT_VAL="$${COMFYUI_PORT:-8188}"; \
+	AUTH_USER="$${COMFYUI_AUTH_USER:-metaclaw}"; \
 	echo "Running diagnostic suite..."; \
 	echo "--- 1. HTTP API Health ---" > verification.log; \
-	curl -s -o /dev/null -w "%{http_code}" "http://$$PROBE_HOST:$$PORT_VAL/system_stats" >> verification.log || echo "CONNECTION_FAILED" >> verification.log; \
+	curl -s -u "$$AUTH_USER:$(COMFYUI_AUTH_PASSWORD)" -o /dev/null -w "%{http_code}" "http://$$PROBE_HOST:$$PORT_VAL/system_stats" >> verification.log || echo "CONNECTION_FAILED" >> verification.log; \
 	echo "" >> verification.log; \
 	if grep -q "CONNECTION_FAILED" verification.log; then echo "FATAL: ComfyUI API is unreachable."; exit 1; fi; \
 	if ! grep -q "200" verification.log; then echo "FATAL: ComfyUI returned an unexpected HTTP status."; exit 1; fi; \

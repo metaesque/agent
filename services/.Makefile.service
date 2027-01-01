@@ -49,8 +49,12 @@ PASSIVE_SERVICE_GOALS := help down pre-down post-down clean-state clobber-data s
 -include $(GATEWAY_ENV_FILE)
 -include $(SERVICE_ENV_FILE)
 MESH_BIND_IP ?= 127.0.0.1
+NETWORK_CONTROL ?= openclaw-control
+NETWORK_ARCHIVE ?= openclaw-archive
+NETWORK_EXEC ?= openclaw-exec
 export AGENT_STATE_DIR SERVICE_SRC_DIR SERVICE_STATE_DIR SERVICE_ENV_FILE METAL_FILE
 export RELDB_ENV_FILE PROXY_ENV_FILE GATEWAY_ENV_FILE MESH_BIND_IP
+export NETWORK_CONTROL NETWORK_ARCHIVE NETWORK_EXEC
 export
 
 DUMB_TERM := $(if $(or $(filter dumb,$(TERM)),$(INSIDE_EMACS),$(NO_COLOR)),1,)

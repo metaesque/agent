@@ -323,3 +323,35 @@ options were not chosen.
   compute nodes to double-poll Kasa power strips and duplicate Grafana series,
   while writing PLANES/TIERS/SERVICES.md and .versions/ into the Git worktree
   created perpetual dirty-tree drift.
+
+## ADR 14: Sparse Local Overlay Sync and Transactional Farm Environment Bootstrap
+
+- **Decision:** Support optional private overlay repository synchronization
+  under label local in ClusterRepoPlan, ClusterSyncer, and pull_sync.py using
+  Git cone sparse-checkout (defaulting to config and agent directories) when
+  cloning onto headless Linux farm nodes, while keeping local optional in SHA
+  parity checks unless present on a node. Isolate host-level shell and Python
+  venv migration into mxy.agent.core.FarmEnvBootstrapper and
+  agent/bin/bootstrap_farm_env.py with --dry-run (default) and --apply modes
+  that verify or install uv, preserve a one-time ~/.bashrc.pre-mxy backup,
+  atomically rewrite ~/.bashrc via a sibling temp file to export METAXY_ROOT
+  and source config/init.sh, and invoke remote make install-env and check-env.
+
+### Evaluated Options and Why Rejected or Superseded
+
+- **Full Unfiltered Clone of Private Local Overlay onto Headless Compute
+  Nodes:** Rejected because the private overlay repository holds laptop-side
+  configurations and personal artifacts unneeded by headless compute nodes;
+  cone sparse-checkout restricted to config and agent enforces least-privilege
+  materialization while keeping Git fast-forward parity intact.
+- **Embedding uv Installation and ~/.bashrc Rewrites Inside pull_sync.py or
+  make apply:** Rejected because coupling routine code pulls or container
+  reconciliation with shell-profile edits and network installer scripts slows
+  down the edit-test loop and expands blast radius. Keeping environment
+  bootstrapping in a dedicated transactional CLI keeps day-to-day deployments
+  unchanged.
+- **In-Place sed -i Editing of ~/.bashrc Without a Backup:** Rejected because
+  GNU and BSD sed -i syntax diverge across Linux and macOS and mid-write SSH
+  interruptions risk corrupting shell startup files; preserving a one-time
+  ~/.bashrc.pre-mxy backup and writing via awk into a sibling temp file
+  followed by atomic mv is POSIX-portable and idempotent.

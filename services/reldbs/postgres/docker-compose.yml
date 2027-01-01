@@ -15,7 +15,7 @@ services:
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/openclaw-postgres-data:/var/lib/postgresql/data
       - ./init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
     networks:
-      openclaw-network:
+      openclaw-control:
         aliases:
           - active-reldb
     healthcheck:
@@ -25,6 +25,6 @@ services:
       retries: 5
 
 networks:
-  openclaw-network:
-    name: ${NETWORK_NAME:-openclaw-network}
+  openclaw-control:
+    name: ${NETWORK_CONTROL:-openclaw-control}
     external: true

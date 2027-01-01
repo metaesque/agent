@@ -1,0 +1,5 @@
+# Meta(Agent) Python runtime, harness SDK, and CLI dependencies
+PyYAML
+google-antigravity>=0.1.24
+playwright
+requests

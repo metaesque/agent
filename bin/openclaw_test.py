@@ -19,7 +19,7 @@ for _py_dir in (
     if _py_dir.is_dir() and str(_py_dir) not in sys.path:
         sys.path.insert(0, str(_py_dir))
 
-from mxy.agent import core  # HostPaths, SecretStore  # noqa: E402
+from mxy.agent import core  # EnvInstantiator, HostPaths, SecretStore  # noqa: E402
 
 DEFAULT_PROMPTS: Dict[str, str] = {
     "simple": "What is 2+2?",
@@ -28,25 +28,24 @@ DEFAULT_PROMPTS: Dict[str, str] = {
     "frontier": "If I have three apples and you take away two, how many do I have?",
 }
 
+BYPASS_TOKENS = frozenset({"metaclaw_secure_bypass_token"})
+
 
 def loadLocalEnv(agent_root: Path) -> None:
-    """Populate environment defaults from SecretStore and evacuated state .env."""
+    """Populate gateway defaults from SecretStore and evacuated state .env."""
     store = core.SecretStore(agent_root=agent_root)
     state_root = core.HostPaths.resolveAgentStateDir(agent_root)
-    prx_dir = agent_root / "services" / "proxies" / "litellm"
     gw_dir = agent_root / "services" / "gateways" / "openclaw"
 
-    for scope_dir in (prx_dir, gw_dir, agent_root):
+    for scope_dir in (gw_dir, agent_root):
         for key, val in store.loadScope(scope_dir).items():
             if key not in os.environ and val is not None:
                 os.environ[key] = str(val)
 
     for env_file in (
-        state_root / "services" / "proxies" / "litellm" / ".env",
         state_root / "services" / "gateways" / "openclaw" / ".env",
         state_root / ".env",
         state_root / ".env.cluster",
-        prx_dir / ".env",
         gw_dir / ".env",
         agent_root / ".env",
     ):
@@ -127,10 +126,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     agent_root = core.HostPaths.inferAgentRoot(__file__)
     loadLocalEnv(agent_root)
 
-    token = os.getenv("OPENCLAW_GATEWAY_TOKEN") or os.getenv("ACTIVE_PROXY_KEY")
+    token = str(os.getenv("OPENCLAW_GATEWAY_TOKEN") or "").strip()
     port = os.getenv("OPENCLAW_PORT", "18789")
-    if not token:
-        print("FATAL: Gateway Token or Proxy Key not found in SecretStore or env.")
+    invalid = (
+        not token
+        or token.startswith(core.HostPaths.PLACEHOLDER_PREFIX)
+        or token in core.EnvInstantiator.POISONED_VALUES
+        or token in BYPASS_TOKENS
+    )
+    if invalid:
+        print(
+            "FATAL: OPENCLAW_GATEWAY_TOKEN not found or invalid in SecretStore or env."
+        )
         return 1
 
     prompt_text = (

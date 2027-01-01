@@ -11,10 +11,13 @@ import registerLexical, {
     parseJudgeComplexity,
     resolveAgentId,
     resolveModelOverride,
+    resolveProxyConfig,
 } from '../../services/gateways/openclaw/modules/routing/lexical_predictive.js';
 import registerSemantic, {
     clearEmbeddingCache,
     cosineSimilarity,
+    getSkillEmbeddings,
+    matchSemanticAgent,
 } from '../../services/gateways/openclaw/modules/routing/semantic_predictive.js';
 
 /** Build an isolated mock OpenClaw plugin registration harness. */
@@ -246,6 +249,79 @@ test('semantic_predictive caches skill embeddings and injects specialist hint', 
             providerOverride: 'openai',
             modelOverride: 'complex-model',
         });
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+test('resolveProxyConfig fails closed on missing or invalid proxy URL and key', () => {
+    const badEnvs = [
+        {},
+        { ACTIVE_PROXY_KEY: 'sk-valid' },
+        { OPENAI_BASE_URL: 'change_me_to_URL', ACTIVE_PROXY_KEY: 'sk-valid' },
+        { OPENAI_BASE_URL: 'ftp://active-proxy:4000/v1', ACTIVE_PROXY_KEY: 'sk-valid' },
+        { OPENAI_BASE_URL: 'not-a-url', ACTIVE_PROXY_KEY: 'sk-valid' },
+        { OPENAI_BASE_URL: 'http://active-proxy:4000/v1' },
+        { OPENAI_BASE_URL: 'http://active-proxy:4000/v1', ACTIVE_PROXY_KEY: 'change_me_to_AUTO_PASSWORD_SK' },
+        { OPENAI_BASE_URL: 'http://active-proxy:4000/v1', ACTIVE_PROXY_KEY: 'TEARDOWN_DUMMY_VALUE' },
+        { OPENAI_BASE_URL: 'http://active-proxy:4000/v1', ACTIVE_PROXY_KEY: 'metaclaw_secure_bypass_token' },
+    ];
+    for (const env of badEnvs) {
+        assert.equal(resolveProxyConfig(env).ok, false);
+    }
+    const ok = resolveProxyConfig({
+        OPENAI_BASE_URL: 'https://proxy.internal:4000/v1///',
+        ACTIVE_PROXY_KEY: 'sk-valid-key',
+    });
+    assert.deepEqual(ok, {
+        ok: true,
+        proxyUrl: 'https://proxy.internal:4000/v1',
+        apiKey: 'sk-valid-key',
+    });
+});
+
+test('routing hooks fail closed without fetch when proxy URL or key is invalid', async () => {
+    clearJudgeCache();
+    clearEmbeddingCache();
+    let fetchCalls = 0;
+    const logs = [];
+    const mockFetch = async () => {
+        fetchCalls += 1;
+        throw new Error('fetchFn must not run on invalid proxy config');
+    };
+    const routingMeta = {
+        finance_lead: { is_lead: true, skill_signature: 'tax analysis' },
+    };
+    const badEnv = {
+        OPENAI_BASE_URL: '',
+        ACTIVE_PROXY_KEY: 'sk-valid',
+    };
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mxy-fail-closed-'));
+    try {
+        const lexRes = await resolveModelOverride(
+            { prompt: 'Explain corporate tax deferral' },
+            { agentId: 'generalist' },
+            { env: badEnv, routingMeta, fetchFn: mockFetch, logFn: (m) => logs.push(m) },
+        );
+        assert.equal(lexRes, null);
+
+        const embRes = await getSkillEmbeddings(routingMeta, {
+            env: { OPENAI_BASE_URL: 'http://127.0.0.1:4000/v1', ACTIVE_PROXY_KEY: 'TEARDOWN_DUMMY_VALUE' },
+            cacheFile: path.join(tmpDir, 'vec.json'),
+            fetchFn: mockFetch,
+            logFn: (m) => logs.push(m),
+        });
+        assert.deepEqual(embRes, []);
+
+        const semRes = await matchSemanticAgent(
+            { currentUserMessage: 'Explain corporate tax deferral' },
+            { agentId: 'generalist' },
+            { env: badEnv, routingMeta, cacheFile: path.join(tmpDir, 'vec.json'), fetchFn: mockFetch, logFn: (m) => logs.push(m) },
+        );
+        assert.equal(semRes, null);
+        assert.equal(fetchCalls, 0);
+        assert.ok(logs.every((line) => line.includes('[ROUTING] Fail-closed')));
+        assert.equal(logs.length, 3);
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }

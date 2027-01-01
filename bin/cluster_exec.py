@@ -88,7 +88,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             cmd = ["ssh"]
             if not dumb:
                 cmd.append("-t")
-            cmd.extend(["-o", "StrictHostKeyChecking=no", "-o", "LogLevel=ERROR"])
+            cmd.extend(
+                ["-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR"]
+            )
             if ssh_key.is_file():
                 cmd.extend(["-i", str(ssh_key)])
             env_prefix = "TERM=dumb NO_COLOR=1 " if dumb else ""
