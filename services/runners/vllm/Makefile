@@ -1,5 +1,6 @@
 SERVICE_TITLE = vLLM Distributed Runner Service
 SERVICE_NAME = vllm-runner
+CUSTOM_WAIT_HEALTHY := 1
 
 FRAMEWORK_ROOT_REL = ../../..
 FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))

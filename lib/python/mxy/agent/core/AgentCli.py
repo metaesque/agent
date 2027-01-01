@@ -382,6 +382,7 @@ class AgentCli:
         c_cmd.add_argument("--list-cases", action="store_true", help="List available eval cases.")
         c_cmd.add_argument("--parallel", action="store_true", help="Run contenders concurrently.")
         c_cmd.add_argument("--cleanup", action="store_true", help="Remove clones after scoring.")
+        c_cmd.add_argument("--skip-missing", action="store_true", help="Skip MISS contenders.")
         c_cmd.add_argument("--timeout", type=float, default=None, help="Per-contender timeout.")
         c_cmd.add_argument("-q", "--quiet", action="store_true", help="Suppress progress lines.")
         c_cmd.add_argument("--json", action="store_true", help="Emit JSON comparison report.")
@@ -411,6 +412,7 @@ class AgentCli:
                 parallel=bool(parsed.parallel),
                 cleanup=bool(parsed.cleanup),
                 stream=not bool(parsed.quiet),
+                skip_missing=bool(parsed.skip_missing),
             )
         except (OSError, ValueError) as exc:
             self._writeErr(f"FATAL: {exc}")
@@ -494,122 +496,52 @@ class AgentCli:
             description="Open an SSH tunnel to control (if remote) and launch OpenClaw UI.",
         )
         gp.add_argument("--host", default=None, help="Control node Tailscale IP or host.")
+        gp.add_argument("--farm", action="store_true", help="Target remote Tier-2 farm control.")
+        gp.add_argument("--local", action="store_true", help="Target local Tier-0 loopback gateway.")
         gp.add_argument("--user", default="metaclaw", help="Remote SSH user on control.")
         gp.add_argument("--port", type=int, default=18789, help="Gateway loopback port.")
         gp.add_argument("--no-open", action="store_true", help="Print URL without browser.")
         gp.add_argument("--json", action="store_true", help="Emit JSON status output.")
         return gp
 
-    def _resolveGuiHost(self, explicit_host: Optional[str]) -> Tuple[str, bool]:
-        """Resolve (control_ip, is_local_control) from flag, profile, or cluster env."""
-        import socket
-
-        if explicit_host:
-            clean = explicit_host.strip()
-            return clean, clean in ("127.0.0.1", "localhost")
-        local_short = socket.gethostname().split(".", 1)[0].lower()
-        prof_p = HostPaths.resolveProfilePath(self.agent_root, environ=self.environ)
-        if prof_p.is_file():
-            try:
-                nodes = (json.loads(prof_p.read_text(encoding="utf-8")).get("nodes") or [])
-                ctrl = next((n for n in nodes if "control" in (n.get("planes") or [])), None)
-                if isinstance(ctrl, Mapping):
-                    c_host = str(ctrl.get("hostname") or "").split(".", 1)[0].lower()
-                    c_ip = str((ctrl.get("hardware") or {}).get("ip_address") or "").strip()
-                    if c_host and c_host == local_short:
-                        return "127.0.0.1", True
-                    if c_ip and c_ip not in ("127.0.0.1", "0.0.0.0"):
-                        return c_ip, False
-            except (OSError, ValueError):
-                pass
-        dns_p = HostPaths.resolveAgentStateDir(self.agent_root, environ=self.environ) / ".env.cluster"
-        if dns_p.is_file():
-            for ln in dns_p.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if ln.startswith(("ACTIVE_GATEWAY_HOST=", "ACTIVE_PROXY_HOST=")):
-                    val = ln.split("=", 1)[1].strip().strip("\"'")
-                    if val and val not in ("127.0.0.1", "localhost"):
-                        return val, False
-        return "100.123.133.121", local_short == "control"
-
-    @staticmethod
-    def _isLoopbackOpen(port: int) -> bool:
-        """Return True when 127.0.0.1:port accepts a TCP connection."""
-        import socket
-
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.4):
-                return True
-        except OSError:
-            return False
-
     def runGui(self, argv: Sequence[str]) -> int:
-        """Ensure SSH tunnel when remote, resolve gateway token, and open browser."""
-        import webbrowser
-        from .ClusterRepoPlan import ClusterRepoPlan
+        """Delegate dual-mode OpenClaw Control UI launch to GuiLauncher."""
+        from mxy.agent import services  # GuiLauncher
 
         gp = self.buildGuiParser()
         if argv and argv[0] in ("-h", "--help"):
             gp.print_help(file=self._out())
             return 0
         parsed = gp.parse_args(list(argv))
-        port = int(parsed.port)
-        host_ip, is_local = self._resolveGuiHost(parsed.host)
-        tunneled = False
-        if is_local:
-            gw_dir = self.agent_root / "services" / "gateways" / "openclaw"
-            tok = str(
-                SecretStore(agent_root=self.agent_root, environ=self.environ)
-                .loadScope(gw_dir)
-                .get("OPENCLAW_GATEWAY_TOKEN")
-                or ""
-            ).strip()
-        else:
-            py_snip = (
-                "python3 -c 'from pathlib import Path; import sys; "
-                'r=Path.home()/"workspace/src/projects"; '
-                'sys.path[:0]=[str(r/"agent/lib/python"),str(r/"core/lib/python")]; '
-                'from mxy.agent import core; a=r/"agent"; '
-                's=core.SecretStore(a).loadScope(a/"services/gateways/openclaw"); '
-                'print(s.get("OPENCLAW_GATEWAY_TOKEN",""))'
-                "'"
+        launcher = services.GuiLauncher(
+            agent_root=self.agent_root,
+            environ=self.environ,
+            script_runner=self._script_runner,
+        )
+        try:
+            res = launcher.launch(
+                explicit_host=parsed.host,
+                ssh_user=parsed.user,
+                port=int(parsed.port),
+                force_farm=bool(parsed.farm),
+                force_local=bool(parsed.local),
+                no_open=bool(parsed.no_open),
             )
-            ssh_base = ClusterRepoPlan.sshBaseCmd(parsed.user, host_ip)
-            t_res = self._script_runner(
-                [*ssh_base, py_snip], capture_output=True, text=True, check=False
-            )
-            tok = (t_res.stdout or "").strip()
-            if t_res.returncode != 0 or not tok:
-                self._writeErr(f"FATAL: Unable to read gateway token from {host_ip}.")
-                return 1
-            if not self._isLoopbackOpen(port):
-                tun_cmd = [
-                    "ssh", "-fN", "-o", "ExitOnForwardFailure=yes",
-                    *ClusterRepoPlan.SSH_OPTS,
-                    "-L", f"{port}:127.0.0.1:{port}",
-                    f"{parsed.user}@{host_ip}",
-                ]
-                f_res = self._script_runner(
-                    tun_cmd, capture_output=True, text=True, check=False
-                )
-                if f_res.returncode != 0:
-                    self._writeErr(f"FATAL: SSH tunnel to {host_ip}:{port} failed.")
-                    return 1
-            tunneled = True
-        if not tok:
-            self._writeErr("FATAL: OPENCLAW_GATEWAY_TOKEN is empty.")
+        except (ValueError, RuntimeError) as exc:
+            self._writeErr(f"FATAL: {exc}")
             return 1
-        url = f"http://127.0.0.1:{port}/#token={tok}"
-        opened = False if parsed.no_open else bool(webbrowser.open(url))
         if parsed.json:
-            self._writeOut(
-                json.dumps(
-                    {"ok": True, "host": host_ip, "port": port, "tunneled": tunneled, "opened": opened, "url": url},
-                    indent=2,
-                )
-            )
+            self._writeOut(json.dumps(res, indent=2))
         else:
-            self._writeOut(f"[OK] OpenClaw Control UI ({host_ip} -> 127.0.0.1:{port})")
-            self._writeOut(f"  url : {url}")
+            host_ip = res["host"]
+            local_port = res["local_port"]
+            self._writeOut(f"[OK] OpenClaw Control UI ({host_ip} -> 127.0.0.1:{local_port})")
+            if res.get("fallback_port_used"):
+                self._writeOut(
+                    f"  note : port {res['remote_port']} busy locally; "
+                    f"tunneled on 127.0.0.1:{local_port}"
+                )
+            self._writeOut(f"  url : {res['url']}")
         return 0
 
     def dispatchScript(

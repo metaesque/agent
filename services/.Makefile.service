@@ -256,6 +256,7 @@ clean-state::
 	@rm -f "$(SERVICE_ENV_FILE)" "$(SERVICE_STATE_DIR)/.up_stamp" "$(SERVICE_STATE_DIR)"/.state_* "$(SERVICE_STATE_DIR)/router.json" "$(SERVICE_STATE_DIR)/utterances-agents.yaml" "$(SERVICE_STATE_DIR)/verification.log" "$(SERVICE_STATE_DIR)/index.html" "$(METAL_FILE)"
 	@rm -f .env .up_stamp .state_* router.json verification.log index.html .metal
 
+ifeq ($(strip $(CUSTOM_WAIT_HEALTHY)),)
 wait-healthy::
 	@if [ ! -f "$(METAL_FILE)" ] && [ ! -f "$(SERVICE_SRC_DIR)/docker-compose.yml" ]; then \
 		echo "WARNING: [$(SERVICE_NAME)] Provider unimplemented. Skipping health wait."; \
@@ -289,6 +290,7 @@ wait-healthy::
 			exit 1; \
 		fi; \
 	fi
+endif
 
 pre-up:
 post-up:

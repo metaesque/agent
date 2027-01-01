@@ -48,6 +48,7 @@ class HarnessComparator:
         cmd_runner: Optional[CmdRunner] = None,
         python_exe: Optional[str] = None,
         now_fn: Optional[Callable[[], datetime.datetime]] = None,
+        err_stream: Optional[Any] = None,
     ) -> None:
         """Bind HarnessService, workspace paths, and subprocess/clock seams."""
         self.service: HarnessService = harness_service or HarnessService(
@@ -63,6 +64,7 @@ class HarnessComparator:
         self._now_fn = now_fn or (
             lambda: datetime.datetime.now(datetime.timezone.utc)
         )
+        self._err_stream: Optional[Any] = err_stream
 
     @staticmethod
     def _defaultRun(
@@ -211,7 +213,7 @@ class HarnessComparator:
     def stageSandbox(
         self, sandbox_root: Path, project: str = "canary"
     ) -> Path:
-        """Materialize isolated sandbox_root with core link and project copy."""
+        """Materialize isolated sandbox_root with core/.venv links and project copy."""
         src_proj = self.projects_root / project
         if not src_proj.is_dir():
             raise ValueError(f"Target project missing: {src_proj}")
@@ -220,10 +222,11 @@ class HarnessComparator:
             src_doc = self.projects_root / root_doc
             if src_doc.is_file():
                 shutil.copy2(src_doc, sandbox_root / root_doc)
-        core_src = self.projects_root / "core"
-        core_dst = sandbox_root / "core"
-        if core_src.is_dir() and not core_dst.exists():
-            core_dst.symlink_to(core_src)
+        for link_name in ("core", ".venv"):
+            link_src = self.projects_root / link_name
+            link_dst = sandbox_root / link_name
+            if link_src.is_dir() and not link_dst.exists() and not link_dst.is_symlink():
+                link_dst.symlink_to(link_src)
         clone_proj = sandbox_root / project
         clone_proj.mkdir(parents=True, exist_ok=True)
         self._copyProjectTree(src_proj, clone_proj)
@@ -504,6 +507,46 @@ class HarnessComparator:
             "error": "; ".join(err_list),
         }
 
+    def _preflightContenders(
+        self,
+        specs: Sequence[Mapping[str, Any]],
+        skip_missing: bool = False,
+    ) -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
+        """Warn on non-READY contender providers and optionally filter them out."""
+        list_fn = getattr(self.service, "listProviders", None)
+        if not callable(list_fn):
+            return [dict(s) for s in specs], [], []
+        prov_map: Dict[str, Mapping[str, Any]] = {}
+        for row in list_fn() or ():
+            if isinstance(row, Mapping):
+                pid = str(row.get("id") or "").strip().lower()
+                if pid:
+                    prov_map[pid] = row
+        err_out = self._err_stream if self._err_stream is not None else sys.stderr
+        kept: List[Dict[str, Any]] = []
+        warnings: List[str] = []
+        skipped: List[str] = []
+        for sp in specs:
+            pid = str(sp.get("provider") or "").strip().lower()
+            row = prov_map.get(pid)
+            if row is not None and not row.get("ready"):
+                reason = str(row.get("reason") or "provider not ready").strip()
+                msg = (
+                    f"WARNING: contender '{sp['label']}' "
+                    f"(provider={pid}) is MISS: {reason}"
+                )
+                warnings.append(msg)
+                err_out.write(msg + "\n")
+                if skip_missing:
+                    skipped.append(str(sp["label"]))
+                    continue
+            kept.append(dict(sp))
+        if skip_missing and not kept:
+            raise ValueError(
+                "No READY contenders remain after skipping MISS providers."
+            )
+        return kept, warnings, skipped
+
     def runComparison(
         self,
         case_id: str = DEFAULT_CASE,
@@ -512,15 +555,19 @@ class HarnessComparator:
         parallel: bool = False,
         cleanup: bool = False,
         stream: bool = True,
+        skip_missing: bool = False,
     ) -> Dict[str, Any]:
         """Run case_id across 2..N contenders, score clones, and log JSONL."""
         case = self.loadCase(case_id)
         raw_specs = list(contenders or self.DEFAULT_CONTENDERS)
         if len(raw_specs) < 2:
             raise ValueError("runcmp requires at least 2 contenders.")
-        specs = [
+        parsed_specs = [
             self.parseContenderSpec(s, idx + 1) for idx, s in enumerate(raw_specs)
         ]
+        specs, warnings, skipped = self._preflightContenders(
+            parsed_specs, skip_missing=skip_missing
+        )
         stamp = self._now_fn().strftime("%Y%m%dT%H%M%SZ")
         run_id = f"{stamp}_{case['id']}"
         evals_state = self.state_dir / "evals"
@@ -579,6 +626,8 @@ class HarnessComparator:
             "run_dir": str(run_dir),
             "cleaned_up": bool(cleanup),
             "ledger_path": str(ledger_path),
+            "warnings": warnings,
+            "skipped_contenders": skipped,
             "results": results,
         }
 

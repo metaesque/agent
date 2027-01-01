@@ -5,7 +5,6 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 ## 1. Make Targets
 
 - **make -C agent no_default**
-- **make -C agent test** - Run Python (unittest) and JavaScript (node --test, skipped if node absent)
 - **make -C agent mc-update** - Pull latest Meta(Agent) main branch and reconcile local services
 - **make -C agent customize** - Configure routing strategy and host directories interactively
 - **make -C agent install-docker** - Install Docker Engine or OrbStack on the local host
@@ -62,7 +61,7 @@ Auto-generated Zero-CWD CLI and Make target index for agent.
 - **make -C agent meta-down**
 - **make -C agent FORCE**
 - **make -C agent tst**
-- **Inherited (.Makefile.inherit):** help, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
+- **Inherited (.Makefile.inherit):** help, test, index, bundle, bundle-dl, bundle-tests, scan, build, version-check, release-preflight, clean-temp, clean
 
 ## 2. CLI Entrypoints (bin/)
 

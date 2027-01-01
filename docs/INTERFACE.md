@@ -10,7 +10,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 2. Python Library Classes (lib/python/mxy/)
 
-### agent/lib/python/mxy/agent/core/AgentCli.py (691 lines, 31,031 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestAgentCli.py))
+### agent/lib/python/mxy/agent/core/AgentCli.py (623 lines, 27,796 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestAgentCli.py))
 
 - Summary: Zero-CWD Meta(Agent) CLI coordinator unifying diagnostics and subcommands.
 - WMC Imports: mxy.agent (taxonomy), mxy.agent (services)
@@ -26,7 +26,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - buildHarnessParser(cls) -> argparse.ArgumentParser - Build argument parser for magent harness doctor, list, run, and runcmp.
   - runHarness(self, argv: Sequence[str]) -> int - Execute magent harness doctor, list, run, or runcmp subcommands.
   - buildGuiParser(cls) -> argparse.ArgumentParser - Build argument parser for one-command SSH-tunneled OpenClaw UI launch.
-  - runGui(self, argv: Sequence[str]) -> int - Ensure SSH tunnel when remote, resolve gateway token, and open browser.
+  - runGui(self, argv: Sequence[str]) -> int - Delegate dual-mode OpenClaw Control UI launch to GuiLauncher.
   - dispatchScript(self, subcommand: str, forwarded: Sequence[str]) -> int - Execute a sibling agent/bin script via subprocess without sys.argv drift.
   - run(self, argv: Optional[Sequence[str]] = None) -> int - Parse argv, dispatch requested magent subcommand, and return exit code.
 
@@ -278,23 +278,35 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - scrubLegacyPluginPaths(cls, data: MutableMapping[str, Any], settings: Mapping[str, str]) -> None - Remove obsolete openclaw.config.js load paths from plugins.load.
   - patch(self, config_dir: Optional[str | Path] = None) -> Dict[str, Any] - Patch evacuated OpenClaw config, state plugins, and scratch dirs.
 
-### agent/lib/python/mxy/agent/services/HarnessComparator.py (646 lines, 26,044 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessComparator.py))
+### agent/lib/python/mxy/agent/services/GuiLauncher.py (338 lines, 13,408 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestGuiLauncher.py))
+
+- Summary: Dual-mode OpenClaw Control UI launcher with Tier-2 farm tunnel fallback.
+- WMC Imports: mxy.agent (core)
+- Class GuiLauncher - Resolves local vs. farm control hosts, tokens, and SSH tunnels for GUI.
+  - __init__(self, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, secrets_dir: Optional[str | Path] = None, script_runner: Optional[ScriptRunner] = None, port_probe: Optional[PortProbe] = None, browser_opener: Optional[BrowserOpener] = None, hostname_fn: Optional[HostnameFn] = None) -> None - Bind agent root, secret store, and injectable network/UI seams.
+  - isLoopbackOpen(port: int) -> bool - Return True when 127.0.0.1:port accepts a TCP connection.
+  - resolveTarget(self, explicit_host: Optional[str] = None, force_farm: bool = False, force_local: bool = False) -> Tuple[str, bool, str] - Resolve (host_ip, is_local, source) honoring --farm, --local, and Tier-0.
+  - resolveToken(self, host_ip: str, is_local: bool, ssh_user: str = DEFAULT_SSH_USER) -> str - Read OPENCLAW_GATEWAY_TOKEN locally or from remote control over SSH.
+  - ensureTunnel(self, host_ip: str, ssh_user: str = DEFAULT_SSH_USER, remote_port: int = DEFAULT_PORT) -> Tuple[int, bool] - Ensure SSH loopback forward, falling back to 18790 when 18789 is busy.
+  - launch(self, explicit_host: Optional[str] = None, ssh_user: str = DEFAULT_SSH_USER, port: int = DEFAULT_PORT, force_farm: bool = False, force_local: bool = False, no_open: bool = False) -> Dict[str, Any] - Resolve host, fetch token, establish optional SSH tunnel, and open UI.
+
+### agent/lib/python/mxy/agent/services/HarnessComparator.py (695 lines, 28,194 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessComparator.py))
 
 - Summary: Side-by-side multi-provider harness evaluator in isolated project clones.
 - WMC Imports: mxy.agent (core), mxy.core (log, platform)
 - Class HarnessComparator - Runs declarative eval cases across 2..N providers in cloned sandboxes.
-  - __init__(self, harness_service: Optional[HarnessService] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, cmd_runner: Optional[CmdRunner] = None, python_exe: Optional[str] = None, now_fn: Optional[Callable[[], datetime.datetime]] = None) -> None - Bind HarnessService, workspace paths, and subprocess/clock seams.
+  - __init__(self, harness_service: Optional[HarnessService] = None, agent_root: Optional[str | Path] = None, environ: Optional[Mapping[str, str]] = None, cmd_runner: Optional[CmdRunner] = None, python_exe: Optional[str] = None, now_fn: Optional[Callable[[], datetime.datetime]] = None, err_stream: Optional[Any] = None) -> None - Bind HarnessService, workspace paths, and subprocess/clock seams.
   - evalsRoot(self, project: str = 'canary') -> Path - Return declarative eval corpus directory inside project/data/evals.
   - listCases(self, project: str = 'canary') -> List[Dict[str, Any]] - Discover sorted declarative benchmark cases under data/evals.
   - loadCase(self, case_id: str, project: str = 'canary') -> Dict[str, Any] - Load case.json, prompt.md, and optional held-out contract path.
   - parseContenderSpec(cls, raw_spec: str, index: int = 1) -> Dict[str, Any] - Parse [label=]provider[:model][@effort] into a contender config.
-  - stageSandbox(self, sandbox_root: Path, project: str = 'canary') -> Path - Materialize isolated sandbox_root with core link and project copy.
+  - stageSandbox(self, sandbox_root: Path, project: str = 'canary') -> Path - Materialize isolated sandbox_root with core/.venv links and project copy.
   - evaluateClone(self, sandbox_root: Path, case: Mapping[str, Any], timeout_sec: float = 60.0) -> Dict[str, Any] - Grade one contender sandbox across AST, unit tests, and contract.
-  - runComparison(self, case_id: str = DEFAULT_CASE, contenders: Optional[Sequence[str]] = None, timeout_sec: Optional[float] = None, parallel: bool = False, cleanup: bool = False, stream: bool = True) -> Dict[str, Any] - Run case_id across 2..N contenders, score clones, and log JSONL.
+  - runComparison(self, case_id: str = DEFAULT_CASE, contenders: Optional[Sequence[str]] = None, timeout_sec: Optional[float] = None, parallel: bool = False, cleanup: bool = False, stream: bool = True, skip_missing: bool = False) -> Dict[str, Any] - Run case_id across 2..N contenders, score clones, and log JSONL.
   - formatComparisonTable(cls, results: Sequence[Mapping[str, Any]], max_width: int = 80) -> str - Render <= 80-column side-by-side contender comparison TextTable.
   - formatReportText(cls, report: Mapping[str, Any], max_width: int = 80) -> str - Format human-readable comparison header, table, and clone paths.
 
-### agent/lib/python/mxy/agent/services/HarnessService.py (344 lines, 14,074 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
+### agent/lib/python/mxy/agent/services/HarnessService.py (505 lines, 20,915 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestHarnessService.py))
 
 - Summary: Agent-level execution harness service resolving farm endpoints and secrets.
 - WMC Imports: mxy.agent (core), mxy.core (harness), mxy.core (log)

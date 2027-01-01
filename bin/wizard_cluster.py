@@ -9,7 +9,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from typing import Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 _SCRIPT_DIR = Path(__file__).resolve().parent
 _AGENT_ROOT = _SCRIPT_DIR.parent
@@ -61,6 +61,66 @@ def buildSshCmd(
         remote_sh,
     ]
 
+
+def _isVllmNode(node: Mapping[str, Any]) -> bool:
+    """Return True when a profile node runs the distributed vLLM runner."""
+    providers = node.get("providers") or {}
+    runner = providers.get("runner") if isinstance(providers, Mapping) else None
+    if isinstance(runner, str) and "vllm" in runner.lower():
+        return True
+    if isinstance(runner, (list, tuple)):
+        if any("vllm" in str(item).lower() for item in runner):
+            return True
+    for key in ("vllm_node_rank", "vllm_headless", "vllm"):
+        if node.get(key) is not None:
+            return True
+    return False
+
+
+def _vllmRankInfo(node: Mapping[str, Any], implicit_rank: int) -> tuple[bool, int]:
+    """Return (is_worker, rank) for one vLLM node using explicit or implicit rank."""
+    vllm_cfg = node.get("vllm") if isinstance(node.get("vllm"), Mapping) else {}
+    headless = bool(
+        node.get("headless")
+        or node.get("vllm_headless")
+        or vllm_cfg.get("headless")
+    )
+    raw_rank = None
+    for cand in (
+        node.get("vllm_node_rank"),
+        node.get("node_rank"),
+        vllm_cfg.get("node_rank"),
+        vllm_cfg.get("rank"),
+    ):
+        if cand is not None:
+            raw_rank = cand
+            break
+    try:
+        rank = int(raw_rank) if raw_rank is not None else implicit_rank
+    except (TypeError, ValueError):
+        rank = implicit_rank
+    return (headless or rank > 0), rank
+
+
+def orderWizardNodes(nodes: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Order headless/worker vLLM nodes before rank-0 head while keeping others fixed."""
+    ordered = list(nodes)
+    vllm_slots: list[int] = []
+    vllm_entries: list[tuple[bool, int, int, Mapping[str, Any]]] = []
+    for idx, node in enumerate(ordered):
+        if not isinstance(node, Mapping) or not _isVllmNode(node):
+            continue
+        is_worker, rank = _vllmRankInfo(node, len(vllm_slots))
+        vllm_slots.append(idx)
+        vllm_entries.append((is_worker, rank, idx, node))
+    if len(vllm_entries) <= 1:
+        return ordered
+    vllm_entries.sort(key=lambda item: (0 if item[0] else 1, item[1], item[2]))
+    for slot_idx, entry in zip(vllm_slots, vllm_entries):
+        ordered[slot_idx] = entry[3]
+    return ordered
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run make wizard-batch locally and over SSH across profile.json nodes."""
     args = buildParser().parse_args(argv)
@@ -88,7 +148,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     local_host = socket.gethostname()
     default_user = os.environ.get("USER") or getpass.getuser()
 
-    for node in profile.get("nodes", []):
+    for node in orderWizardNodes(profile.get("nodes", [])):
         hostname = node.get("hostname")
         is_local = hostname == local_host
         role_lbl = "Local" if is_local else "Remote"

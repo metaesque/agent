@@ -65,7 +65,7 @@ HALT_BARE_SUBDIRS = $(BARE_SUBDIRS)
 
 METACLAW_METAPATH = workspace/src/projects/agent
 
-.PHONY: no_default .env test setup setup-local bootstrap clean-network network manifest __undock factory-reset factory-reset-soft factory-reset-hard wizard wizard-batch wizard-cluster wizard-run apply cluster-apply models cluster-models sudo-nopasswd cluster-sudo-nopasswd status status-local symlinks gui tui zip wksplist docs sync-cluster pull pullcfg todo clean-state meta-push meta-cmp meta-pull meta-down install-docker mc-update customize logurl logs halt __undock_halt clean-state-halt cluster-halt cluster-down verify-shutdown verify-halt cluster-verify-shutdown cluster-verify-halt FORCE tst
+.PHONY: no_default .env setup setup-local bootstrap clean-network network manifest __undock factory-reset factory-reset-soft factory-reset-hard wizard wizard-batch wizard-cluster wizard-run apply cluster-apply models cluster-models sudo-nopasswd cluster-sudo-nopasswd status status-local symlinks gui tui zip wksplist docs sync-cluster pull pullcfg todo clean-state meta-push meta-cmp meta-pull meta-down install-docker mc-update customize logurl logs halt __undock_halt clean-state-halt cluster-halt cluster-down verify-shutdown verify-halt cluster-verify-shutdown cluster-verify-halt FORCE tst
 
 define h1_title
 	echo ""; \
@@ -89,27 +89,6 @@ endef
 no_default:
 	@echo "ERROR: Provide explicit target (e.g., make setup, make wizard-cluster, make apply)."
 	@exit 1
-
-test: ## Run Python (unittest) and JavaScript (node --test, skipped if node absent)
-	@set -e; \
-	if [ -f "$(PROJECTS_ROOT)/tasks/bin/run_tests.py" ]; then \
-		$(PYTHON) "$(PROJECTS_ROOT)/tasks/bin/run_tests.py" "$(PROJECT_NAME)" $(ARGS); \
-	else \
-		if [ -d "$(PROJECT_DIR)/tests/python" ]; then \
-			PYTHONPATH="$(PROJECT_DIR)/lib/python:$(PROJECTS_ROOT)/core/lib/python$${PYTHONPATH:+:$$PYTHONPATH}" \
-				$(PYTHON) -c 'import importlib.util,pathlib,sys,unittest; root=pathlib.Path(sys.argv[1]).resolve(); sys.path.insert(0,str(root)); files=sorted(root.rglob("Test*.py")); loader=unittest.TestLoader(); suite=unittest.TestSuite(); [suite.addTests(loader.loadTestsFromModule(m)) for i,p in enumerate(files) for n in [f"_t_{i}_{p.stem}"] for s in [importlib.util.spec_from_file_location(n,p)] if s and s.loader for m in [importlib.util.module_from_spec(s)] if not sys.modules.__setitem__(n,m) and not s.loader.exec_module(m)]; res=unittest.TextTestRunner(verbosity=1).run(suite) if files else None; sys.exit(0 if (not files or (suite.countTestCases()>0 and res.wasSuccessful())) else 1)' "$(PROJECT_DIR)/tests/python"; \
-		fi; \
-		if [ -d "$(PROJECT_DIR)/tests/javascript" ]; then \
-			js_files=$$(find "$(PROJECT_DIR)/tests/javascript" -type f \( -name "*.test.js" -o -name "*.test.mjs" -o -name "Test*.js" -o -name "Test*.mjs" \) | sort); \
-			if [ -n "$$js_files" ]; then \
-				if command -v "$(NODE)" >/dev/null 2>&1; then \
-					$(NODE) --test $$js_files; \
-				else \
-					printf "[SKIP] %s not found on PATH; skipping JavaScript tests for %s.\n" "$(NODE)" "$(PROJECT_NAME)"; \
-				fi; \
-			fi; \
-		fi; \
-	fi
 
 mc-update: ## Pull latest Meta(Agent) main branch and reconcile local services
 	@$(call h1_title,UPDATING META-AGENT FRAMEWORK)

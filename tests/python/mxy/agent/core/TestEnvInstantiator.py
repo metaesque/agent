@@ -429,8 +429,11 @@ class TestEnvInstantiator(unittest.TestCase):
         self.assertTrue("OPENCLAW_ENABLE_TAILSCALE_SERVE" in oc_mk)
 
         root_mk = (PROJECT_ROOT / "Makefile").read_text("utf-8")
+        inherit_mk = (PROJECT_ROOT.parent / ".Makefile.inherit").read_text("utf-8")
         self.assertTrue("NETWORK_CONTROL" in root_mk and "NETWORK_ARCHIVE" in root_mk)
-        self.assertTrue("NETWORK_EXEC" in root_mk and 'command -v "$(NODE)"' in root_mk)
+        self.assertTrue("NETWORK_EXEC" in root_mk and "include ../.Makefile.inherit" in root_mk)
+        self.assertFalse("\ntest:" in root_mk)
+        self.assertTrue('command -v "$(NODE)"' in inherit_mk)
 
 
 if __name__ == "__main__":

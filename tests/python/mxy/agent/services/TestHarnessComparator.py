@@ -1,12 +1,13 @@
 """Unit tests for mxy.agent.services.HarnessComparator."""
 
 import datetime
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parents[5]
 PROJECTS_ROOT = PROJECT_ROOT.parent
@@ -23,12 +24,30 @@ from mxy.agent import services  # HarnessComparator  # noqa: E402
 class _FakeEvalHarnessService:
     """Offline HarnessService double mutating contender clones deterministically."""
 
-    def __init__(self, projects_root: Path, state_dir: Path) -> None:
+    def __init__(
+        self,
+        projects_root: Path,
+        state_dir: Path,
+        provider_rows: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
         self.projects_root = projects_root
         self.agent_root = projects_root / "agent"
         self.environ = {"METACLAW_STATE": str(state_dir.parent)}
+        self._provider_rows = provider_rows
+        self.seen_providers: List[str] = []
+
+    def listProviders(self) -> List[Dict[str, Any]]:
+        """Return synthetic provider readiness rows for preflight checks."""
+        if self._provider_rows is not None:
+            return list(self._provider_rows)
+        return [
+            {"id": "local_farm", "ready": True, "reason": "Ready"},
+            {"id": "agy", "ready": True, "reason": "Installed"},
+        ]
 
     def runTask(self, request: Mapping[str, Any]) -> Dict[str, Any]:
+        """Mutate contender clone files deterministically for eval testing."""
+        self.seen_providers.append(str(request["provider"]))
         clone_dir = Path(str(request["cwd"]))
         probe_py = clone_dir / "lib" / "python" / "mxy" / "canary" / "CanaryProbe.py"
         test_py = (
@@ -168,9 +187,25 @@ class TestHarnessComparator(unittest.TestCase):
             clone = cmp_runner.stageSandbox(sb)
             self.assertTrue((sb / ".Makefile.inherit").is_file())
             self.assertTrue((sb / "core").is_symlink())
+            self.assertFalse((sb / ".venv").exists())
             self.assertFalse(
                 (clone / "data" / "evals" / "micro_banner" / "contract.py").exists()
             )
+
+    def test_stageSandbox_venv(self) -> None:
+        """Symlink PROJECTS_ROOT/.venv into sandbox_root when present on host."""
+        with tempfile.TemporaryDirectory() as td:
+            projects_root, state_agent = self._buildWorkspace(Path(td).resolve())
+            venv_dir = projects_root / ".venv"
+            (venv_dir / "bin").mkdir(parents=True)
+            fake_svc = _FakeEvalHarnessService(projects_root, state_agent)
+            cmp_runner = services.HarnessComparator(
+                harness_service=fake_svc  # type: ignore[arg-type]
+            )
+            sb = state_agent / "evals" / "sb_venv"
+            cmp_runner.stageSandbox(sb)
+            self.assertTrue((sb / ".venv").is_symlink())
+            self.assertEqual((sb / ".venv").resolve(), venv_dir.resolve())
 
     def test_runComparison_heldOutGate(self) -> None:
         """Pass compliant contender, fail reward-hacked contender, and keep clones."""
@@ -213,6 +248,80 @@ class TestHarnessComparator(unittest.TestCase):
             tbl = cmp_runner.formatComparisonTable(report["results"], max_width=80)
             for line in tbl.splitlines():
                 self.assertLessEqual(len(line), 80, line)
+
+    def test_runComparison_preflight(self) -> None:
+        """Emit preflight warning to stderr when a requested contender is MISS."""
+        with tempfile.TemporaryDirectory() as td:
+            projects_root, state_agent = self._buildWorkspace(Path(td).resolve())
+            rows = [
+                {"id": "local_farm", "ready": True, "reason": "Ready"},
+                {"id": "agy", "ready": False, "reason": "Binary not on PATH (agy)"},
+            ]
+            fake_svc = _FakeEvalHarnessService(
+                projects_root, state_agent, provider_rows=rows
+            )
+            err_buf = io.StringIO()
+            cmp_runner = services.HarnessComparator(
+                harness_service=fake_svc,  # type: ignore[arg-type]
+                err_stream=err_buf,
+            )
+            report = cmp_runner.runComparison(
+                case_id="micro_banner",
+                contenders=["local_farm:medium-model", "agy@medium"],
+                stream=False,
+                skip_missing=False,
+            )
+            self.assertEqual(len(report["warnings"]), 1)
+            self.assertTrue("agy@medium" in err_buf.getvalue())
+            self.assertTrue("Binary not on PATH" in err_buf.getvalue())
+            self.assertEqual(report["skipped_contenders"], [])
+            self.assertEqual(fake_svc.seen_providers, ["local_farm", "agy"])
+
+    def test_runComparison_skipMissing(self) -> None:
+        """Skip MISS contenders when skip_missing=True and raise if zero remain."""
+        with tempfile.TemporaryDirectory() as td:
+            projects_root, state_agent = self._buildWorkspace(Path(td).resolve())
+            rows = [
+                {"id": "local_farm", "ready": True, "reason": "Ready"},
+                {"id": "agy", "ready": False, "reason": "Binary not on PATH (agy)"},
+            ]
+            fake_svc = _FakeEvalHarnessService(
+                projects_root, state_agent, provider_rows=rows
+            )
+            err_buf = io.StringIO()
+            cmp_runner = services.HarnessComparator(
+                harness_service=fake_svc,  # type: ignore[arg-type]
+                err_stream=err_buf,
+            )
+            report = cmp_runner.runComparison(
+                case_id="micro_banner",
+                contenders=["local_farm:medium-model", "agy@medium"],
+                stream=False,
+                skip_missing=True,
+            )
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["skipped_contenders"], ["agy@medium"])
+            self.assertEqual(fake_svc.seen_providers, ["local_farm"])
+
+            all_miss = _FakeEvalHarnessService(
+                projects_root,
+                state_agent,
+                provider_rows=[
+                    {"id": "local_farm", "ready": False, "reason": "Unconfigured"},
+                    {"id": "agy", "ready": False, "reason": "Missing"},
+                ],
+            )
+            cmp_miss = services.HarnessComparator(
+                harness_service=all_miss,  # type: ignore[arg-type]
+                err_stream=io.StringIO(),
+            )
+            with self.assertRaises(ValueError):
+                cmp_miss.runComparison(
+                    case_id="micro_banner",
+                    contenders=["local_farm:medium-model", "agy@medium"],
+                    stream=False,
+                    skip_missing=True,
+                )
 
     def test_evaluateClone_isolation(self) -> None:
         """Discover PEP 420 namespace tests and isolate clones from live .pth paths."""

@@ -290,3 +290,34 @@ enablement milestones across Meta(Agent) and its legacy Meta(Claw) lineage.
   services/proxies/litellm/Makefile, and updated
   .workspace.template/agents/judge.yaml to target judge-model with an empty
   registered tool list.
+
+## [2027-01-01] - Sprint AGENT-HARNESS-UX: Farm Coexistence, Venv Link, & Make Hygiene
+
+### Added
+
+- **Dual-Mode GUI Launcher (mxy.agent.services.GuiLauncher):** Extracted GUI
+  host resolution, token retrieval, and SSH tunneling from AgentCli into
+  GuiLauncher with --farm and --local flags, state/agent/farm_profile.json and
+  SecretStore secrets/farm.json fallback under Tier-0 local profiles, and
+  automatic local port 18790 tunnel fallback when 127.0.0.1:18789 is occupied,
+  backed by 1:1 offline tests in TestGuiLauncher.py.
+- **Clone Venv Symlink & MISS Preflight Gate (HarnessComparator):** Symlinked
+  PROJECTS_ROOT/.venv into comparator sandbox clones inside stageSandbox and
+  added _preflightContenders with stderr warnings plus --skip-missing on
+  magent harness runcmp.
+- **Worker-Before-Head Spark Boot Ordering (bin/wizard_cluster.py):** Added
+  orderWizardNodes to boot headless/worker vLLM nodes ahead of rank-0 head
+  nodes while preserving non-vLLM node order, with unit tests in
+  TestWizardCluster.py.
+
+### Fixed
+
+- **Tier-0/Tier-2 Farm Endpoint Coexistence (HarnessService):** Added
+  farm_profile.json and SecretStore secrets/farm.json fallback in
+  HarnessService._resolveCredentials so local Tier-0 laptop profiles keep
+  local_farm LiteLLM connectivity without leaking secrets.
+- **Duplicate Make Test Recipe & vLLM Wait Timeout:** Removed the duplicate
+  test target from agent/Makefile so ../.Makefile.inherit owns test cleanly,
+  and guarded the generic wait-healthy:: loop in services/.Makefile.service
+  with CUSTOM_WAIT_HEALTHY := 1 in services/runners/vllm/Makefile so
+  vllm-runner uses wait-api exclusively during FP8 weight loads.

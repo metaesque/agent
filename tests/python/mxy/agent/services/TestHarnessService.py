@@ -135,6 +135,196 @@ class TestHarnessService(unittest.TestCase):
             text = svc.formatDoctorText(svc.doctor(), max_width=80)
             self.assertTrue("farm_backend  : urllib_openai_http" in text)
 
+    def test_resolveFarmConfig_farmProfile(self) -> None:
+        """Fall back to farm_profile.json and farm SecretStore under Tier-0 profile."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / "profile.json").write_text(
+                json.dumps(
+                    {
+                        "tier": 0,
+                        "nodes": [
+                            {
+                                "hostname": "peridot",
+                                "planes": ["control", "proxy"],
+                                "hardware": {"ip_address": "127.0.0.1"},
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (state_dir / "farm_profile.json").write_text(
+                json.dumps(
+                    {
+                        "tier": 2,
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "planes": ["control", "proxy"],
+                                "hardware": {"ip_address": "100.123.133.121"},
+                            },
+                            {
+                                "hostname": "spark1",
+                                "planes": ["compute"],
+                                "hardware": {"ip_address": "100.123.133.122"},
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (state_dir / ".env.cluster").write_text(
+                "ACTIVE_PROXY_HOST=127.0.0.1\nMESH_BIND_IP=127.0.0.1\n",
+                encoding="utf-8",
+            )
+            store = core.SecretStore(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            store.saveScope(
+                agent_root / "services" / "proxies" / "litellm",
+                {"ACTIVE_PROXY_KEY": "sk-local-tier0-only"},
+            )
+            store.ensureDir()
+            (store.secrets_dir / "farm.json").write_text(
+                json.dumps({"ACTIVE_PROXY_KEY": "sk-farm-tier2-secret"}),
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={},
+                sdk_loader=lambda: None,
+            )
+            cfg = svc.resolveFarmConfig()
+            self.assertEqual(cfg["endpoint"], "http://100.123.133.121:4000/v1")
+            self.assertEqual(cfg["endpoint_source"], "state:farm_profile.json")
+            self.assertTrue(cfg["has_api_key"])
+            self.assertFalse("sk-farm-tier2-secret" in json.dumps(cfg))
+            self.assertFalse("sk-local-tier0-only" in json.dumps(cfg))
+            _ep, resolved_key, _src = svc._resolveCredentials()
+            self.assertEqual(resolved_key, "sk-farm-tier2-secret")
+            doc = svc.doctor()
+            self.assertTrue("local_farm" in doc["ready_providers"])
+
+    def test_resolveFarmConfig_farmScope(self) -> None:
+        """Resolve LITELLM_PROXY_URL and key from farm SecretStore on local profile."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / "profile.json").write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {
+                                "hostname": "peridot",
+                                "planes": ["control"],
+                                "hardware": {"ip_address": "100.101.218.106"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (state_dir / ".env.cluster").write_text(
+                "MESH_BIND_IP=100.101.218.106\n", encoding="utf-8"
+            )
+            store = core.SecretStore(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            store.ensureDir()
+            (store.secrets_dir / "farm.json").write_text(
+                json.dumps(
+                    {
+                        "LITELLM_PROXY_URL": "http://100.123.133.121:4000/v1",
+                        "LITELLM_MASTER_KEY": "sk-farm-master-88",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            cfg = svc.resolveFarmConfig()
+            self.assertEqual(cfg["endpoint"], "http://100.123.133.121:4000/v1")
+            self.assertEqual(cfg["endpoint_source"], "secret:farm:LITELLM_PROXY_URL")
+            self.assertTrue(cfg["has_api_key"])
+            self.assertFalse("sk-farm-master-88" in json.dumps(cfg))
+
+    def test_resolveFarmConfig_envOverride(self) -> None:
+        """Keep explicit env and constructor endpoints above farm_profile fallback."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / "profile.json").write_text(
+                json.dumps({"tier": 0, "nodes": [{"hostname": "peridot"}]}),
+                encoding="utf-8",
+            )
+            (state_dir / "farm_profile.json").write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "planes": ["control"],
+                                "hardware": {"ip_address": "100.123.133.121"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env_svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={"LITELLM_PROXY_URL": "http://10.0.0.5:4000/v1"},
+            )
+            self.assertEqual(
+                env_svc.resolveFarmConfig()["endpoint"], "http://10.0.0.5:4000/v1"
+            )
+            self.assertEqual(
+                env_svc.resolveFarmConfig()["endpoint_source"],
+                "env:LITELLM_PROXY_URL",
+            )
+            exp_svc = services.HarnessService(
+                agent_root=agent_root,
+                secrets_dir=sec_dir,
+                environ={"LITELLM_PROXY_URL": "http://10.0.0.5:4000/v1"},
+                endpoint="http://10.0.0.9:4000/v1",
+            )
+            self.assertEqual(
+                exp_svc.resolveFarmConfig()["endpoint"], "http://10.0.0.9:4000/v1"
+            )
+            self.assertEqual(
+                exp_svc.resolveFarmConfig()["endpoint_source"], "explicit"
+            )
+
+    def test_resolveFarmConfig_loopback(self) -> None:
+        """Fall back to farm_profile.json when dotenvs resolve to loopback only."""
+        with tempfile.TemporaryDirectory() as td:
+            agent_root, state_dir, sec_dir = self._scaffold(Path(td).resolve())
+            (state_dir / ".env.cluster").write_text(
+                "ACTIVE_PROXY_HOST=127.0.0.1\n", encoding="utf-8"
+            )
+            (state_dir / "farm_profile.json").write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "planes": ["control"],
+                                "hardware": {"ip_address": "100.123.133.121"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            svc = services.HarnessService(
+                agent_root=agent_root, secrets_dir=sec_dir, environ={}
+            )
+            cfg = svc.resolveFarmConfig()
+            self.assertEqual(cfg["endpoint"], "http://100.123.133.121:4000/v1")
+            self.assertEqual(cfg["endpoint_source"], "state:farm_profile.json")
+
     def test_formatProvidersTable_width(self) -> None:
         """Keep rendered TextTable lines strictly within 80 columns."""
         rows = [

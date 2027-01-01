@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import urlparse
 
 from mxy.agent import core  # HostPaths, SecretStore
 from mxy.core import harness  # HarnessRunner, LocalFarmDriver
@@ -18,6 +19,9 @@ class HarnessService:
     DEFAULT_TABLE_WIDTH: int = 80
     LITELLM_REL_PATH: str = "services/proxies/litellm"
     PLACEHOLDER_PREFIX: str = "change_me_to_"
+    FARM_SCOPE: str = "farm"
+    FARM_PROFILE_NAME: str = "farm_profile.json"
+    LOOPBACK_HOSTS: Tuple[str, ...] = ("127.0.0.1", "localhost", "0.0.0.0", "::1")
 
     def __init__(
         self,
@@ -93,59 +97,216 @@ class HarnessService:
             merged.update(self._parseDotenvFile(cand))
         return merged
 
+    @classmethod
+    def _isLoopbackEndpoint(cls, raw_value: str) -> bool:
+        """Return True when a host or URL targets local loopback."""
+        clean = str(raw_value or "").strip()
+        if not clean:
+            return False
+        if "://" in clean:
+            host = (urlparse(clean).hostname or "").strip().lower()
+        else:
+            host = clean.split("/", 1)[0].strip().strip("[]").lower()
+            if host.count(":") == 1:
+                host = host.split(":", 1)[0]
+        return host in cls.LOOPBACK_HOSTS
+
+    @classmethod
+    def _isLocalTierProfile(cls, state_dir: Path) -> bool:
+        """Return True when state/agent/profile.json is a local Tier-0/1 profile."""
+        prof_path = state_dir / "profile.json"
+        if not prof_path.is_file():
+            return False
+        try:
+            data = json.loads(prof_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, Mapping):
+            return False
+        raw_tier = data.get("tier")
+        if raw_tier is None:
+            raw_tier = data.get("cluster_tier")
+        if raw_tier is not None:
+            tier_str = str(raw_tier).strip().lower()
+            if tier_str in ("0", "1", "tier0", "tier1", "tier-0", "tier-1", "local"):
+                return True
+        nodes = data.get("nodes")
+        if isinstance(nodes, list):
+            if len(nodes) <= 1:
+                return True
+            ctrl = next(
+                (n for n in nodes if isinstance(n, Mapping) and "control" in (n.get("planes") or ())),
+                None,
+            )
+            if isinstance(ctrl, Mapping):
+                c_ip = str((ctrl.get("hardware") or {}).get("ip_address") or "").strip()
+                if c_ip and cls._isLoopbackEndpoint(c_ip):
+                    return True
+        return False
+
+    @classmethod
+    def _readFarmProfileIp(cls, state_dir: Path) -> str:
+        """Extract remote proxy or control node IP from state/agent/farm_profile.json."""
+        farm_path = state_dir / cls.FARM_PROFILE_NAME
+        if not farm_path.is_file():
+            return ""
+        try:
+            data = json.loads(farm_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ""
+        if not isinstance(data, Mapping):
+            return ""
+        nodes = [n for n in (data.get("nodes") or ()) if isinstance(n, Mapping)]
+        for matcher in (
+            lambda n: "proxy" in (n.get("planes") or ())
+            or bool((n.get("providers") or {}).get("proxy")),
+            lambda n: "control" in (n.get("planes") or ()),
+        ):
+            for node in nodes:
+                if not matcher(node):
+                    continue
+                ip_val = str((node.get("hardware") or {}).get("ip_address") or "").strip()
+                if ip_val and not cls._isLoopbackEndpoint(ip_val):
+                    return ip_val
+        for top_key in ("ACTIVE_PROXY_HOST", "proxy_host", "control_ip"):
+            val = str(data.get(top_key) or "").strip()
+            if val and not cls._isLoopbackEndpoint(val):
+                return val
+        return ""
+
+    def _loadFarmScope(self) -> Dict[str, str]:
+        """Load non-placeholder entries from SecretStore secrets/farm.json."""
+        raw: Mapping[str, Any] = {}
+        farm_file = Path(self.secret_store.secrets_dir) / f"{self.FARM_SCOPE}.json"
+        if farm_file.is_file():
+            try:
+                parsed = json.loads(farm_file.read_text(encoding="utf-8"))
+                if isinstance(parsed, Mapping):
+                    raw = parsed
+            except (OSError, ValueError):
+                raw = {}
+        cleaned: Dict[str, str] = {}
+        for k, v in raw.items():
+            ck = str(k or "").strip()
+            cv = str(v or "").strip()
+            if ck and cv and not cv.startswith(self.PLACEHOLDER_PREFIX):
+                cleaned[ck] = cv
+        return cleaned
+
+    def _resolveFarmEndpoint(
+        self, farm_scope: Mapping[str, str], state_dir: Path, raw_port: str
+    ) -> Tuple[str, str]:
+        """Resolve remote Tier-2 proxy endpoint from farm scope or farm_profile.json."""
+        port = str(
+            farm_scope.get("LITELLM_PORT") or raw_port or self.DEFAULT_LITELLM_PORT
+        ).strip()
+        for key in ("LITELLM_PROXY_URL", "LITELLM_ENDPOINT"):
+            raw_url = str(farm_scope.get(key) or "").strip()
+            if raw_url:
+                return raw_url, f"secret:farm:{key}"
+        for key in ("ACTIVE_PROXY_HOST", "CONTROL_HOST", "FARM_PROXY_HOST"):
+            host = str(farm_scope.get(key) or "").strip()
+            if host and not self._isLoopbackEndpoint(host):
+                return f"http://{host}:{port}/v1", f"secret:farm:{key}"
+        farm_ip = self._readFarmProfileIp(state_dir)
+        if farm_ip:
+            return f"http://{farm_ip}:{port}/v1", f"state:{self.FARM_PROFILE_NAME}"
+        return "", ""
+
+    def _resolveDotenvEndpoint(
+        self, dotenv_map: Mapping[str, str], raw_port: str
+    ) -> Tuple[str, str]:
+        """Resolve proxy endpoint from state dotenvs without env overrides."""
+        for key in ("LITELLM_PROXY_URL", "LITELLM_ENDPOINT"):
+            raw_url = str(dotenv_map.get(key) or "").strip()
+            if raw_url and not raw_url.startswith(self.PLACEHOLDER_PREFIX):
+                return raw_url, f"state:{key}"
+        proxy_host = str(
+            self.environ.get("ACTIVE_PROXY_HOST")
+            or dotenv_map.get("ACTIVE_PROXY_HOST")
+            or ""
+        ).strip()
+        if proxy_host and not proxy_host.startswith(self.PLACEHOLDER_PREFIX):
+            return f"http://{proxy_host}:{raw_port}/v1", "state:ACTIVE_PROXY_HOST"
+        bind_ip = str(
+            self.environ.get("MESH_BIND_IP")
+            or dotenv_map.get("MESH_BIND_IP")
+            or ""
+        ).strip()
+        if bind_ip and not bind_ip.startswith(self.PLACEHOLDER_PREFIX):
+            return f"http://{bind_ip}:{raw_port}/v1", "state:MESH_BIND_IP"
+        return "", "unresolved"
+
+    def _resolveApiKey(
+        self, farm_scope: Mapping[str, str], prefer_farm: bool
+    ) -> str:
+        """Resolve LiteLLM API key prioritizing farm scope on remote farm endpoints."""
+        explicit = str(self._explicit_api_key or "").strip()
+        if explicit:
+            return explicit
+        key_names = ("ACTIVE_PROXY_KEY", "LITELLM_MASTER_KEY")
+        litellm_dir = self.agent_root / self.LITELLM_REL_PATH
+        local_scopes = (litellm_dir, self.agent_root)
+        if prefer_farm:
+            for key_name in key_names:
+                val = str(farm_scope.get(key_name) or "").strip()
+                if val:
+                    return val
+        for scope_dir in local_scopes:
+            sec = self.secret_store.loadScope(scope_dir, migrate_legacy=False)
+            for key_name in key_names:
+                val = str(sec.get(key_name) or "").strip()
+                if val and not val.startswith(self.PLACEHOLDER_PREFIX):
+                    return val
+        if not prefer_farm:
+            for key_name in key_names:
+                val = str(farm_scope.get(key_name) or "").strip()
+                if val:
+                    return val
+        for key_name in key_names:
+            val = str(self.environ.get(key_name) or "").strip()
+            if val and not val.startswith(self.PLACEHOLDER_PREFIX):
+                return val
+        return ""
+
     def _resolveCredentials(self) -> Tuple[str, str, str]:
-        """Resolve (endpoint, api_key, source) from state dotenvs and SecretStore."""
+        """Resolve (endpoint, api_key, source) from env, state, farm scope, and profiles."""
+        state_dir = core.HostPaths.resolveAgentStateDir(
+            self.agent_root, environ=self.environ
+        )
         dotenv_map = self._readStateDotenvs()
+        raw_port = str(
+            self.environ.get("LITELLM_PORT")
+            or dotenv_map.get("LITELLM_PORT")
+            or self.DEFAULT_LITELLM_PORT
+        ).strip()
+        farm_scope = self._loadFarmScope()
+        is_local_profile = self._isLocalTierProfile(state_dir)
+
         endpoint = str(self._explicit_endpoint or "").strip()
         source = "explicit" if endpoint else "unresolved"
         if not endpoint:
             for key in ("LITELLM_PROXY_URL", "LITELLM_ENDPOINT"):
-                raw_url = str(self.environ.get(key) or dotenv_map.get(key) or "").strip()
+                raw_url = str(self.environ.get(key) or "").strip()
                 if raw_url and not raw_url.startswith(self.PLACEHOLDER_PREFIX):
                     endpoint = raw_url
-                    source = f"env:{key}" if self.environ.get(key) else f"state:{key}"
+                    source = f"env:{key}"
                     break
+        if not endpoint and is_local_profile:
+            f_ep, f_src = self._resolveFarmEndpoint(farm_scope, state_dir, raw_port)
+            if f_ep:
+                endpoint, source = f_ep, f_src
         if not endpoint:
-            proxy_host = str(
-                self.environ.get("ACTIVE_PROXY_HOST")
-                or dotenv_map.get("ACTIVE_PROXY_HOST")
-                or ""
-            ).strip()
-            bind_ip = str(
-                self.environ.get("MESH_BIND_IP")
-                or dotenv_map.get("MESH_BIND_IP")
-                or ""
-            ).strip()
-            raw_port = str(
-                self.environ.get("LITELLM_PORT")
-                or dotenv_map.get("LITELLM_PORT")
-                or self.DEFAULT_LITELLM_PORT
-            ).strip()
-            if proxy_host and not proxy_host.startswith(self.PLACEHOLDER_PREFIX):
-                endpoint = f"http://{proxy_host}:{raw_port}/v1"
-                source = "state:ACTIVE_PROXY_HOST"
-            elif bind_ip and not bind_ip.startswith(self.PLACEHOLDER_PREFIX):
-                endpoint = f"http://{bind_ip}:{raw_port}/v1"
-                source = "state:MESH_BIND_IP"
+            endpoint, source = self._resolveDotenvEndpoint(dotenv_map, raw_port)
+            if not endpoint or self._isLoopbackEndpoint(endpoint):
+                f_ep, f_src = self._resolveFarmEndpoint(farm_scope, state_dir, raw_port)
+                if f_ep:
+                    endpoint, source = f_ep, f_src
 
-        api_key = str(self._explicit_api_key or "").strip()
-        if not api_key:
-            litellm_dir = self.agent_root / self.LITELLM_REL_PATH
-            for scope_dir in (litellm_dir, self.agent_root):
-                sec = self.secret_store.loadScope(scope_dir, migrate_legacy=False)
-                for key_name in ("ACTIVE_PROXY_KEY", "LITELLM_MASTER_KEY"):
-                    val = str(sec.get(key_name) or "").strip()
-                    if val and not val.startswith(self.PLACEHOLDER_PREFIX):
-                        api_key = val
-                        break
-                if api_key:
-                    break
-        if not api_key:
-            for key_name in ("ACTIVE_PROXY_KEY", "LITELLM_MASTER_KEY"):
-                val = str(self.environ.get(key_name) or "").strip()
-                if val and not val.startswith(self.PLACEHOLDER_PREFIX):
-                    api_key = val
-                    break
+        prefer_farm_key = is_local_profile or source.startswith(
+            ("secret:farm:", f"state:{self.FARM_PROFILE_NAME}")
+        )
+        api_key = self._resolveApiKey(farm_scope, prefer_farm=prefer_farm_key)
         return endpoint.rstrip("/"), api_key, source
 
     def resolveFarmConfig(self) -> Dict[str, Any]:

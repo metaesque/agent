@@ -83,6 +83,8 @@ class _FakeHarnessSvc:
 class _FakeComparator:
     """Offline HarnessComparator double for magent harness runcmp tests."""
 
+    last_kwargs: Dict[str, Any] = {}
+
     def __init__(self, harness_service: Any = None) -> None:
         self.svc = harness_service
 
@@ -97,6 +99,7 @@ class _FakeComparator:
         ]
 
     def runComparison(self, **kwargs: Any) -> Dict[str, Any]:
+        _FakeComparator.last_kwargs = dict(kwargs)
         return {"ok": True, "case_id": kwargs["case_id"], "results": []}
 
     @classmethod
@@ -276,7 +279,7 @@ class TestAgentCli(unittest.TestCase):
             self.assertEqual(_FakeHarnessSvc.last_req["changed_files"], ["core/a.py"])
 
     def test_runHarness_runcmp(self) -> None:
-        """Dispatch magent harness runcmp --list-cases and comparison JSON."""
+        """Dispatch magent harness runcmp --list-cases, --skip-missing, and JSON."""
         with (
             tempfile.TemporaryDirectory() as td,
             mock.patch.object(services, "HarnessService", _FakeHarnessSvc),
@@ -290,11 +293,21 @@ class TestAgentCli(unittest.TestCase):
 
             out_cmp = io.StringIO()
             cli2 = core.AgentCli(agent_root=root, environ={}, stream=out_cmp)
-            rc = cli2.run(["harness", "runcmp", "--case", "batch_journal", "--json"])
+            rc = cli2.run(
+                [
+                    "harness",
+                    "runcmp",
+                    "--case",
+                    "batch_journal",
+                    "--skip-missing",
+                    "--json",
+                ]
+            )
             self.assertEqual(rc, 0)
             self.assertEqual(
                 json.loads(out_cmp.getvalue())["case_id"], "batch_journal"
             )
+            self.assertTrue(_FakeComparator.last_kwargs.get("skip_missing"))
 
     def test_runGui_tunnel(self) -> None:
         """Fetch token via SSH, open loopback tunnel, and emit Control UI URL."""
@@ -308,7 +321,7 @@ class TestAgentCli(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as td,
-            mock.patch.object(core.AgentCli, "_isLoopbackOpen", return_value=False),
+            mock.patch.object(services.GuiLauncher, "isLoopbackOpen", return_value=False),
         ):
             root = self._scaffoldAgent(Path(td).resolve())
             out = io.StringIO()
@@ -329,6 +342,87 @@ class TestAgentCli(unittest.TestCase):
             )
             self.assertEqual(len(calls), 2)
             self.assertTrue("-fN" in calls[1])
+
+    def test_runGui_farm(self) -> None:
+        """Honor --farm with farm_profile.json and port 18790 tunnel fallback."""
+        calls: List[List[str]] = []
+
+        def fake_runner(cmd: Sequence[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+            argv = [str(c) for c in cmd]
+            calls.append(argv)
+            out = "gw-farm-tok-99\n" if "python3 -c" in argv[-1] else ""
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(
+                services.GuiLauncher,
+                "isLoopbackOpen",
+                side_effect=lambda p: p == 18789,
+            ),
+        ):
+            base = Path(td).resolve()
+            root = self._scaffoldAgent(base)
+            state_dir = base / "mc" / "state" / "agent"
+            state_dir.mkdir(parents=True)
+            (state_dir / "farm_profile.json").write_text(
+                json.dumps(
+                    {
+                        "nodes": [
+                            {
+                                "hostname": "control",
+                                "planes": ["control"],
+                                "hardware": {"ip_address": "100.123.133.121"},
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out = io.StringIO()
+            cli = core.AgentCli(
+                agent_root=root,
+                environ={},
+                stream=out,
+                script_runner=fake_runner,
+            )
+            rc = cli.run(["gui", "--farm", "--no-open", "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["host"], "100.123.133.121")
+            self.assertEqual(payload["port"], 18790)
+            self.assertTrue(payload["fallback_port_used"])
+            self.assertEqual(
+                payload["url"], "http://127.0.0.1:18790/#token=gw-farm-tok-99"
+            )
+            self.assertTrue("18790:127.0.0.1:18789" in calls[1])
+
+    def test_runGui_local(self) -> None:
+        """Honor --local by reading local SecretStore token without SSH."""
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td).resolve()
+            root = self._scaffoldAgent(base)
+            gw_dir = root / "services" / "gateways" / "openclaw"
+            gw_dir.mkdir(parents=True)
+            sec_base = base / "sec"
+            store = core.SecretStore(
+                agent_root=root, secrets_dir=sec_base, environ={}
+            )
+            store.saveScope(gw_dir, {"OPENCLAW_GATEWAY_TOKEN": "local-tok-5"})
+            out = io.StringIO()
+            cli = core.AgentCli(
+                agent_root=root,
+                environ={"METACLAW_SECRETS_DIR": str(sec_base)},
+                stream=out,
+            )
+            rc = cli.run(["gui", "--local", "--no-open", "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertFalse(payload["tunneled"])
+            self.assertEqual(payload["host"], "127.0.0.1")
+            self.assertEqual(
+                payload["url"], "http://127.0.0.1:18789/#token=local-tok-5"
+            )
 
 
 if __name__ == "__main__":
