@@ -1,6 +1,6 @@
 services:
   vllm-runner:
-    image: ${VLLM_IMAGE:-eugr/spark-vllm:0.10.2}
+    image: ${VLLM_IMAGE:-eugr/spark-vllm:latest}
     container_name: vllm-runner
     restart: unless-stopped
     network_mode: host

@@ -10,7 +10,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
 
 ## 2. Python Library Classes (lib/python/mxy/)
 
-### agent/lib/python/mxy/agent/core/AgentCli.py (562 lines, 24,933 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestAgentCli.py))
+### agent/lib/python/mxy/agent/core/AgentCli.py (691 lines, 31,031 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestAgentCli.py))
 
 - Summary: Zero-CWD Meta(Agent) CLI coordinator unifying diagnostics and subcommands.
 - WMC Imports: mxy.agent (taxonomy), mxy.agent (services)
@@ -25,6 +25,8 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - runTopology(self, argv: Sequence[str]) -> int - Update profile.json runner routing and recompute node providers.
   - buildHarnessParser(cls) -> argparse.ArgumentParser - Build argument parser for magent harness doctor, list, run, and runcmp.
   - runHarness(self, argv: Sequence[str]) -> int - Execute magent harness doctor, list, run, or runcmp subcommands.
+  - buildGuiParser(cls) -> argparse.ArgumentParser - Build argument parser for one-command SSH-tunneled OpenClaw UI launch.
+  - runGui(self, argv: Sequence[str]) -> int - Ensure SSH tunnel when remote, resolve gateway token, and open browser.
   - dispatchScript(self, subcommand: str, forwarded: Sequence[str]) -> int - Execute a sibling agent/bin script via subprocess without sys.argv drift.
   - run(self, argv: Optional[Sequence[str]] = None) -> int - Parse argv, dispatch requested magent subcommand, and return exit code.
 
@@ -123,7 +125,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - writeClusterDns(self, profile: Mapping[str, Any], my_node: Mapping[str, Any]) -> Path - Render state/agent/.env.cluster ACTIVE_<SVC>_HOST and MESH_BIND_IP.
   - reconcile(self, profile_path: Optional[str | Path] = None) -> Dict[str, Any] - Reconcile symlinks, provider secrets, state .env files, and DNS.
 
-### agent/lib/python/mxy/agent/core/RunnerEnvSeeder.py (396 lines, 16,057 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestRunnerEnvSeeder.py))
+### agent/lib/python/mxy/agent/core/RunnerEnvSeeder.py (404 lines, 16,347 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestRunnerEnvSeeder.py))
 
 - Summary: Provider-specific secret seeding for runners, LiteLLM, media, and OpenClaw.
 - WMC Imports: mxy.core (platform)

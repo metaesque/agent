@@ -107,7 +107,7 @@ class TestRunnerEnvSeeder(unittest.TestCase):
             self.assertEqual(env_data["OLLAMA_KEEP_ALIVE"], "15m")
 
     def test_seedVllm_dualSpark(self) -> None:
-        """Assign TP=2 ranks, DAC master IP, headless worker flag, and model fix."""
+        """Assign TP=2 ranks, DAC master IP, headless worker flag, and image fix."""
         with tempfile.TemporaryDirectory() as td:
             _, _, seeder = self._scaffoldSeeder(Path(td).resolve())
             nodes = [
@@ -124,10 +124,14 @@ class TestRunnerEnvSeeder(unittest.TestCase):
                     "providers": {"runner": {"uid": "vllm", "metal": False}},
                 },
             ]
-            env_w = {"VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731"}
+            env_w = {
+                "VLLM_IMAGE": "eugr/spark-vllm:0.10.2",
+                "VLLM_MODEL_ID": "unsloth/DeepSeek-V4-Flash-0731",
+            }
             model = seeder.seedVllm(
                 env_w, nodes[1], nodes, "100.64.0.22", seeder.DEFAULT_VLLM_MODEL
             )
+            self.assertEqual(env_w["VLLM_IMAGE"], "eugr/spark-vllm:latest")
             self.assertEqual(model, "deepseek-ai/DeepSeek-V4-Flash-0731")
             self.assertEqual(env_w["VLLM_NNODES"], "2")
             self.assertEqual(env_w["VLLM_NODE_RANK"], "1")
@@ -197,7 +201,8 @@ class TestRunnerEnvSeeder(unittest.TestCase):
         comfy_txt = (
             PROJECT_ROOT / "services" / "diffusion-runners" / "comfyui" / "docker-compose.yml"
         ).read_text(encoding="utf-8")
-        self.assertTrue("--normalvram --cache-lru 3" in comfy_txt)
+        self.assertTrue("--listen 0.0.0.0 --cache-lru 3" in comfy_txt)
+        self.assertFalse("--normalvram" in comfy_txt)
 
         spec = importlib.util.spec_from_file_location("_ollama_pull", ollama_dir / "pull_models.py")
         assert spec is not None and spec.loader is not None

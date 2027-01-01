@@ -6,7 +6,7 @@ services:
     ports:
       - "${MESH_BIND_IP:-127.0.0.1}:${COMFYUI_PORT:-8188}:8188"
     environment:
-      - CLI_ARGS=${COMFYUI_CLI_ARGS:---listen 0.0.0.0 --normalvram --cache-lru 3}
+      - CLI_ARGS=${COMFYUI_CLI_ARGS:---listen 0.0.0.0 --cache-lru 3}
       - WEB_ENABLE_AUTH=true
       - WEB_USER=${COMFYUI_AUTH_USER:-metaclaw}
       - WEB_PASSWORD=${COMFYUI_AUTH_PASSWORD:?FATAL Error - COMFYUI_AUTH_PASSWORD is empty.}

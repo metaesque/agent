@@ -296,6 +296,40 @@ class TestAgentCli(unittest.TestCase):
                 json.loads(out_cmp.getvalue())["case_id"], "batch_journal"
             )
 
+    def test_runGui_tunnel(self) -> None:
+        """Fetch token via SSH, open loopback tunnel, and emit Control UI URL."""
+        calls: List[List[str]] = []
+
+        def fake_runner(cmd: Sequence[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+            argv = [str(c) for c in cmd]
+            calls.append(argv)
+            out = "gw-remote-tok-42\n" if "python3 -c" in argv[-1] else ""
+            return subprocess.CompletedProcess(argv, 0, out, "")
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(core.AgentCli, "_isLoopbackOpen", return_value=False),
+        ):
+            root = self._scaffoldAgent(Path(td).resolve())
+            out = io.StringIO()
+            cli = core.AgentCli(
+                agent_root=root,
+                environ={},
+                stream=out,
+                script_runner=fake_runner,
+            )
+            rc = cli.run(
+                ["gui", "--host", "100.64.0.9", "--port", "18789", "--no-open", "--json"]
+            )
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertTrue(payload["tunneled"])
+            self.assertEqual(
+                payload["url"], "http://127.0.0.1:18789/#token=gw-remote-tok-42"
+            )
+            self.assertEqual(len(calls), 2)
+            self.assertTrue("-fN" in calls[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 359 (1.41M)
+Scope: agent | Listed Files: 359 (1.42M)
 
 ## agent (6 files, 43.3K)
 - .gitignore | 775B 59L
@@ -49,7 +49,7 @@ Scope: agent | Listed Files: 359 (1.41M)
 ## agent/bin/demos (1 files, 5.9K)
 - competitor_research.py | 5.9K 141L | cli; fn:demo_searcher,demo_fetcher,demo_browser
 
-## agent/docs (10 files, 143.3K)
+## agent/docs (10 files, 143.6K)
 - AGENTS.md | 4.8K 71L
 - AUDIT_ARGON_P0.md | 7.7K 119L
 - CHANGELOG.md | 13.5K 292L
@@ -58,7 +58,7 @@ Scope: agent | Listed Files: 359 (1.41M)
 - DECISIONS.md | 20.7K 357L
 - DESIGN.md | 13.5K 204L
 - IMPLEMENTATION.md | 13.2K 226L
-- INTERFACE.md | 53.1K 398L
+- INTERFACE.md | 53.3K 400L
 - Makefile | 260B 12L
 
 ## agent/features (2 files, 4.1K)
@@ -103,16 +103,16 @@ Scope: agent | Listed Files: 359 (1.41M)
 - IMPLEMENTATION.md | 2.5K 53L
 - ROADMAP.md | 1.9K 47L
 
-## agent/lib/python/mxy/agent/core (10 files, 153.4K)
+## agent/lib/python/mxy/agent/core (10 files, 159.6K)
 - __init__.py | 230B 7L
-- AgentCli.py | 24.3K 562L | ✓test; cls:AgentCli(11m:buildParser,collectDoctorReport,runDoctor,buildSecretsParser,runSecrets,buildTopologyParser,runTopology,buildHarnessParser,+3)
+- AgentCli.py | 30.3K 691L | ✓test; cls:AgentCli(13m:buildParser,collectDoctorReport,runDoctor,buildSecretsParser,runSecrets,buildTopologyParser,runTopology,buildHarnessParser,+5)
 - ClusterRepoPlan.py | 15.8K 412L | ✓test; cls:ClusterRepoPlan(11m:loadRepoSpecs,repoIds,sshBaseCmd,rsyncSshCmd,buildRsyncCmd,localSpecs,remoteSpecs,buildGitProbeCmd,+3)
 - ClusterSyncer.py | 23.5K 573L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
 - EnvInstantiator.py | 11.0K 304L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
 - FarmEnvBootstrapper.py | 16.9K 428L | ✓test; cls:FarmEnvBootstrapper(8m:resolveSshKey,loadProfile,filterNodes,buildRemoteScript,parseTelemetry,bootstrapNode,renderSummaryTable,bootstrapCluster)
 - HostPaths.py | 14.2K 376L | ✓test; cls:HostPaths(15m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveLocalOverlayDir,resolveExternalDir,+7)
 - NodeOrchestrator.py | 17.6K 440L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
-- RunnerEnvSeeder.py | 15.7K 396L | ✓test; cls:RunnerEnvSeeder(9m:isAmdApuLinux,readDacIp,resolveVllmModel,seedOllama,seedVllm,seedLitellm,seedMedia,seedOpenclaw,+1)
+- RunnerEnvSeeder.py | 16.0K 404L | ✓test; cls:RunnerEnvSeeder(9m:isAmdApuLinux,readDacIp,resolveVllmModel,seedOllama,seedVllm,seedLitellm,seedMedia,seedOpenclaw,+1)
 - SecretStore.py | 14.1K 393L | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
 
 ## agent/lib/python/mxy/agent/hardware (8 files, 102.0K)
@@ -523,10 +523,10 @@ Scope: agent | Listed Files: 359 (1.41M)
 ## agent/services/runners/textgenwebui (1 files, 980B)
 - index.md | 980B 19L
 
-## agent/services/runners/vllm (4 files, 17.7K)
+## agent/services/runners/vllm (4 files, 17.9K)
 - docker-compose.yml | 6.8K 176L
 - index.md | 1.1K 22L
-- Makefile | 4.7K 105L
+- Makefile | 4.9K 109L
 - pull_models.py | 5.1K 186L | cli; fn:formatBytes,formatEta,parseImageRef,+10
 
 ## agent/services/sandboxes (1 files, 672B)
@@ -681,15 +681,15 @@ Scope: agent | Listed Files: 359 (1.41M)
 ## agent/tests/javascript (1 files, 11.3K)
 - TestOpenclawRouting.test.mjs | 11.3K 328L
 
-## agent/tests/python/mxy/agent/core (9 files, 136.6K)
-- TestAgentCli.py | 12.0K 301L | cli; cls:_FakeHarnessSvc(6m),_FakeComparator(3m),+1
+## agent/tests/python/mxy/agent/core (9 files, 138.2K)
+- TestAgentCli.py | 13.3K 335L | cli; cls:_FakeHarnessSvc(6m),_FakeComparator(3m),+1
 - TestClusterRepoPlan.py | 8.2K 184L | cli; cls:TestClusterRepoPlan(11m)
 - TestClusterSyncer.py | 21.2K 535L | cli; cls:TestClusterSyncer(16m)
 - TestEnvInstantiator.py | 20.0K 437L | cli; cls:TestEnvInstantiator(12m)
 - TestFarmEnvBootstrapper.py | 10.1K 248L | cli; cls:TestFarmEnvBootstrapper(10m)
 - TestHostPaths.py | 12.6K 308L | cli; cls:TestHostPaths(16m)
 - TestNodeOrchestrator.py | 25.9K 603L | cli; cls:TestNodeOrchestrator(13m)
-- TestRunnerEnvSeeder.py | 14.9K 317L | cli; cls:TestRunnerEnvSeeder(10m)
+- TestRunnerEnvSeeder.py | 15.2K 322L | cli; cls:TestRunnerEnvSeeder(10m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
 
 ## agent/tests/python/mxy/agent/hardware (7 files, 54.2K)

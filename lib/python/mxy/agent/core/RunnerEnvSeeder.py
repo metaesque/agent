@@ -202,6 +202,14 @@ class RunnerEnvSeeder:
         head_dac = self.readDacIp(head_node)
         my_dac = self.readDacIp(my_node)
 
+        raw_img = str(env_data.get("VLLM_IMAGE") or "").strip()
+        if (
+            not raw_img
+            or raw_img.startswith(HostPaths.PLACEHOLDER_PREFIX)
+            or raw_img == "eugr/spark-vllm:0.10.2"
+        ):
+            env_data["VLLM_IMAGE"] = "eugr/spark-vllm:latest"
+
         raw_existing = str(env_data.get("VLLM_MODEL_ID") or "").strip()
         existing_model = self.LEGACY_VLLM_MODELS.get(raw_existing, raw_existing)
         model_id = (

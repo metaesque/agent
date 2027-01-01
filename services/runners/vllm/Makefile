@@ -34,9 +34,13 @@ models::
 		TERM=dumb NO_COLOR=1 docker ps -f name=^/$(SERVICE_NAME)$$; \
 	else \
 		echo "Bind   : http://$$PROBE_IP:$$PORT_VAL/v1 (TP=$${VLLM_TP_SIZE:-1}, DAC=$${VLLM_HOST_IP:-local})"; \
-		curl -fsS -H "Authorization: Bearer $$API_KEY" "http://$$PROBE_IP:$$PORT_VAL/v1/models" 2>/dev/null | \
-			TERM=dumb NO_COLOR=1 $(SYS_PYTHON) -c 'import json,sys; d=json.load(sys.stdin); print("Active :", ", ".join(m.get("id","?") for m in d.get("data",[])) or "none")' || \
+		RAW_MODELS="$$(curl -fsS -H "Authorization: Bearer $$API_KEY" "http://$$PROBE_IP:$$PORT_VAL/v1/models" 2>/dev/null || true)"; \
+		if [ -n "$$RAW_MODELS" ]; then \
+			printf '%s' "$$RAW_MODELS" | TERM=dumb NO_COLOR=1 $(SYS_PYTHON) -c 'import json,sys; d=json.load(sys.stdin); print("Active :", ", ".join(m.get("id","?") for m in d.get("data",[])) or "none")' 2>/dev/null || \
+				echo "Active : warming up / loading weights for $${VLLM_MODEL_ID:-unset}"; \
+		else \
 			echo "Active : warming up / loading weights for $${VLLM_MODEL_ID:-unset}"; \
+		fi; \
 		if [ -n "$${VLLM_SPECIALTY_MODELS:-}" ]; then \
 			echo "Cold   : $$VLLM_SPECIALTY_MODELS"; \
 		fi; \
