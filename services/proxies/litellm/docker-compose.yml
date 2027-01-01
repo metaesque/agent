@@ -12,11 +12,14 @@ services:
       - ${SERVICE_STATE_DIR:-.}/model_cost_map.json:/app/model_cost_map.json:ro
       - ./advanced/patch_entrypoint.py:/app/advanced/patch_entrypoint.py:ro
       - ./advanced/entrypoint.sh:/app/advanced/entrypoint.sh:ro
+      - ../../../lib/python:/app/mxy_lib/agent:ro
+      - ../../../../core/lib/python:/app/mxy_lib/core:ro
       - ${EXTERNAL_DRIVE_PATH:-/tmp}/litellm-logs:/app/logs
     env_file:
       - ${SERVICE_ENV_FILE:-.env}
       - ${RELDB_ENV_FILE:-../../reldb/.env}
     environment:
+      - PYTHONPATH=/app/mxy_lib/agent:/app/mxy_lib/core
       - DATABASE_URL=${ACTIVE_RELDB_URL_PROXY:?FATAL Error - ACTIVE_RELDB_URL_PROXY is empty. Ensure reldb is assigned to this node.}
       - MESH_BIND_IP=${MESH_BIND_IP:-127.0.0.1}
       - LITELLM_LOCAL_MODEL_COST_MAP=${LITELLM_LOCAL_MODEL_COST_MAP:-True}

@@ -73,7 +73,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - instantiateDir(self, target_dir: Optional[str | Path] = None, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Render or tear down state/agent dotenv from target_dir/.env.template.
   - instantiateAll(self, teardown: bool = False, verbose: bool = False, interactive: Optional[bool] = None) -> Dict[str, Any] - Instantiate or tear down root and active service .env files.
 
-### agent/lib/python/mxy/agent/core/FarmEnvBootstrapper.py (417 lines, 16,716 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestFarmEnvBootstrapper.py))
+### agent/lib/python/mxy/agent/core/FarmEnvBootstrapper.py (428 lines, 17,336 bytes | Test: OK (agent/tests/python/mxy/agent/core/TestFarmEnvBootstrapper.py))
 
 - Summary: Zero-CWD transactional farm uv, bashrc, and workspace venv bootstrapper.
 - WMC Imports: mxy.core (log, platform)
@@ -157,7 +157,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - backupArchive(self, recipient: Optional[str] = None, recipients_file: Optional[str | Path] = None, archive_path: Optional[str | Path] = None) -> Dict[str, Any] - Encrypt all 0600 secret scopes via age into METACLAW_CONFIG.
   - restoreArchive(self, identity_file: Optional[str | Path] = None, archive_path: Optional[str | Path] = None, overwrite: bool = True) -> Dict[str, Any] - Decrypt an age archive back into mode 0600 per-scope secret files.
 
-### agent/lib/python/mxy/agent/hardware/ClawDiskManager.py (567 lines, 23,402 bytes | Test: OK (agent/tests/python/mxy/agent/hardware/TestClawDiskManager.py))
+### agent/lib/python/mxy/agent/hardware/ClawDiskManager.py (572 lines, 23,741 bytes | Test: OK (agent/tests/python/mxy/agent/hardware/TestClawDiskManager.py))
 
 - Summary: Zero-CWD ClawDisk local mount, /32 NFS export, and AutoFS mesh manager.
 - WMC Imports: mxy.agent (core)
@@ -361,7 +361,7 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - pullHfModel(self, repo_id: str, hf_root: Path, token: str = '', peer_roots: Optional[Sequence[Path]] = None, log_interval: float = 3.0) -> Path - Stage repo_id under hf_root/hub_local via local, peer, or WAN.
   - stageAll(self, image_only: bool = False, models_only: bool = False, interval: float = 3.0) -> int - Stage configured vLLM container image and Hugging Face shards.
 
-### agent/lib/python/mxy/agent/taxonomy/ClusterPlanner.py (299 lines, 10,975 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestClusterPlanner.py))
+### agent/lib/python/mxy/agent/taxonomy/ClusterPlanner.py (305 lines, 11,203 bytes | Test: OK (agent/tests/python/mxy/agent/taxonomy/TestClusterPlanner.py))
 
 - Summary: Cluster plane-eviction and matrix-driven service provider assignment.
 - WMC Imports: mxy.agent (core)

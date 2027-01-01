@@ -188,6 +188,49 @@ class TestClusterPlanner(unittest.TestCase):
             providers = updated["nodes"][0]["providers"]
             self.assertIn("collector", providers)
 
+    def test_updateCluster_sandbox(self) -> None:
+        """Default Tier 2 Linux sandbox to docker-dood and Tier 3E to gvisor."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve() / "sb_agent"
+            (root / "services" / "sandboxes").mkdir(parents=True)
+            (root / ".planes.json").write_text(
+                json.dumps({"execution": {"uid": "execution", "services": ["sandbox"]}}),
+                encoding="utf-8",
+            )
+            (root / "services" / "sandboxes" / ".service.json").write_text(
+                json.dumps({"uid": "sandbox", "uids": "sandboxes"}),
+                encoding="utf-8",
+            )
+            planner = taxonomy.ClusterPlanner(
+                catalog=taxonomy.ServiceCatalog(agent_root=root, environ={})
+            )
+            t2 = planner.updateCluster(
+                {"nodes": []},
+                current_hostname="control",
+                tier=2,
+                planes=["execution"],
+                hardware_info={"os": "Linux"},
+                require_wan=False,
+                is_headless=True,
+                order_prefs=["cost", "safety", "resources"],
+            )
+            self.assertEqual(
+                t2["nodes"][0]["providers"]["sandbox"]["uid"], "docker-dood"
+            )
+            t3e = planner.updateCluster(
+                {"nodes": []},
+                current_hostname="control",
+                tier="3E",
+                planes=["execution"],
+                hardware_info={"os": "Linux"},
+                require_wan=False,
+                is_headless=True,
+                order_prefs=["cost", "safety", "resources"],
+            )
+            self.assertEqual(
+                t3e["nodes"][0]["providers"]["sandbox"]["uid"], "gvisor"
+            )
+
     def test_isSparkGb10(self) -> None:
         """Detect Linux NVIDIA GB10 hosts while excluding AMD APUs and macOS."""
         cls = taxonomy.ClusterPlanner

@@ -550,6 +550,11 @@ class ClawDiskManager:
         export_paths = self.resolveExportPaths(
             my_device.uid, local_mounts, shared_subdirs=shared_subdirs
         )
+        for exp_path in export_paths:
+            if not exp_path.startswith("/mnt/cluster/ext/"):
+                self._runner(["sudo", "mkdir", "-p", exp_path], check=False)
+                self._runner(["sudo", "chown", "1000:1000", exp_path], check=False)
+                self._runner(["sudo", "chmod", "0755", exp_path], check=False)
         allowed_ips = self._allowedClientIps(my_device, all_devices, profile_ips)
         export_lines = self.buildExportsLines(export_paths, allowed_ips)
         exports_ok = self.applyNfsExports(export_lines)

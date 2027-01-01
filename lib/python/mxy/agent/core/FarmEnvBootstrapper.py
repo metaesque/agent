@@ -213,10 +213,13 @@ class FarmEnvBootstrapper:
             'ENV_ST="no_makefile"; ACTION="err"; '
             'else [ -f "$METAXY_ROOT/config/init.sh" ] && '
             '. "$METAXY_ROOT/config/init.sh" >/dev/null 2>&1 || true; '
-            'if make -C "$METAXY_ROOT" install-env && '
-            'make -C "$METAXY_ROOT" check-env; then '
+            'if ! make -C "$METAXY_ROOT" install-env; then '
+            'ENV_ST="install_err"; ACTION="err"; '
+            'elif "$METAXY_ROOT/.venv/bin/python3" '
+            '"$METAXY_ROOT/core/bin/install_workspace_env.py" '
+            '--check --require-venv --no-node-check; then '
             'ENV_ST="ok"; ACTION="applied"; '
-            'else ENV_ST="make_err"; ACTION="err"; fi; fi'
+            'else ENV_ST="check_err"; ACTION="err"; fi; fi'
         )
 
     @classmethod
@@ -331,7 +334,9 @@ class FarmEnvBootstrapper:
         if apply:
             ok = act == "applied"
             state = "APPLIED" if ok else "APPLY_ERR"
-            error = "" if ok else f"apply failed on {node_name} (env={rec['env']})"
+            err_lines = (res.stderr or "").strip().splitlines()
+            hint = f": {err_lines[-1]}" if err_lines else ""
+            error = "" if ok else f"apply failed on {node_name} (env={rec['env']}){hint}"
         else:
             ok = act == "dry_run" and rec["env"] == "ready"
             state = "DRY_OK" if ok else "DRY_WARN"

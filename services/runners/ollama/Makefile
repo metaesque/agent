@@ -57,6 +57,17 @@ down::
 			rm -f "$$pf"; \
 		fi; \
 	done
+	@if [ "$$(uname -s)" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ollama 2>/dev/null; then \
+		sudo -n systemctl stop ollama 2>/dev/null || true; \
+	fi
+	@if command -v pkill >/dev/null 2>&1; then \
+		pkill -u "$$(id -u)" -TERM -x ollama 2>/dev/null || true; \
+		for _i in 1 2 3 4 5 6 7 8 9 10; do \
+			pgrep -u "$$(id -u)" -x ollama >/dev/null 2>&1 || break; \
+			sleep 0.2; \
+		done; \
+		pkill -u "$$(id -u)" -9 -x ollama 2>/dev/null || true; \
+	fi
 	@PORT_VAL="$${OLLAMA_PORT:-11434}"; \
 	ORPHAN=$$(lsof -t -i TCP:$$PORT_VAL -sTCP:LISTEN 2>/dev/null || true); \
 	if [ -n "$$ORPHAN" ]; then \

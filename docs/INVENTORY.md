@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 359 (1.40M)
+Scope: agent | Listed Files: 359 (1.41M)
 
 ## agent (6 files, 43.3K)
 - .gitignore | 775B 59L
@@ -103,21 +103,21 @@ Scope: agent | Listed Files: 359 (1.40M)
 - IMPLEMENTATION.md | 2.5K 53L
 - ROADMAP.md | 1.9K 47L
 
-## agent/lib/python/mxy/agent/core (10 files, 152.8K)
+## agent/lib/python/mxy/agent/core (10 files, 153.4K)
 - __init__.py | 230B 7L
 - AgentCli.py | 24.3K 562L | ✓test; cls:AgentCli(11m:buildParser,collectDoctorReport,runDoctor,buildSecretsParser,runSecrets,buildTopologyParser,runTopology,buildHarnessParser,+3)
 - ClusterRepoPlan.py | 15.8K 412L | ✓test; cls:ClusterRepoPlan(11m:loadRepoSpecs,repoIds,sshBaseCmd,rsyncSshCmd,buildRsyncCmd,localSpecs,remoteSpecs,buildGitProbeCmd,+3)
 - ClusterSyncer.py | 23.5K 573L | ✓test; cls:ClusterSyncer(9m:resolveSshKey,loadProfile,buildGitProbeCmd,parseProbeOutput,probeNodeRepos,checkShaParity,renderSummaryTable,syncCluster,+1)
 - EnvInstantiator.py | 11.0K 304L | ✓test; cls:EnvInstantiator(4m:generatePassword,resolveEnvPath,instantiateDir,instantiateAll)
-- FarmEnvBootstrapper.py | 16.3K 417L | ✓test; cls:FarmEnvBootstrapper(8m:resolveSshKey,loadProfile,filterNodes,buildRemoteScript,parseTelemetry,bootstrapNode,renderSummaryTable,bootstrapCluster)
+- FarmEnvBootstrapper.py | 16.9K 428L | ✓test; cls:FarmEnvBootstrapper(8m:resolveSshKey,loadProfile,filterNodes,buildRemoteScript,parseTelemetry,bootstrapNode,renderSummaryTable,bootstrapCluster)
 - HostPaths.py | 14.2K 376L | ✓test; cls:HostPaths(15m:isNestedInProjects,inferAgentRoot,resolveParentDir,resolveProjectsDir,resolveWorkspace,resolveConfigDir,resolveLocalOverlayDir,resolveExternalDir,+7)
 - NodeOrchestrator.py | 17.6K 440L | ✓test; cls:NodeOrchestrator(8m:tierWeight,isAmdApuLinux,loadServicesMap,resolveComputeUrls,resolveTierUrls,resolveMeshBindIp,writeClusterDns,reconcile)
 - RunnerEnvSeeder.py | 15.7K 396L | ✓test; cls:RunnerEnvSeeder(9m:isAmdApuLinux,readDacIp,resolveVllmModel,seedOllama,seedVllm,seedLitellm,seedMedia,seedOpenclaw,+1)
 - SecretStore.py | 14.1K 393L | ✓test; cls:SecretStore(11m:scopeKey,secretPath,legacyPath,defaultArchivePath,ensureDir,loadScope,saveScope,deleteScope,+3)
 
-## agent/lib/python/mxy/agent/hardware (8 files, 101.7K)
+## agent/lib/python/mxy/agent/hardware (8 files, 102.0K)
 - __init__.py | 234B 7L
-- ClawDiskManager.py | 22.9K 567L | ✓test; cls:ClawDiskManager(9m:loadProfileIps,detectDacIface,scanLsblkUuids,resolveExportPaths,buildExportsLines,mountDrive,applyNfsExports,buildAutofsLines,+1)
+- ClawDiskManager.py | 23.2K 572L | ✓test; cls:ClawDiskManager(9m:loadProfileIps,detectDacIface,scanLsblkUuids,resolveExportPaths,buildExportsLines,mountDrive,applyNfsExports,buildAutofsLines,+1)
 - ComputeNode.py | 9.9K 257L | ✓test; cls:ComputeNode(3m:cpus,hardwareSpecs,updateData)
 - ConduitAuditor.py | 26.4K 628L | ✓test; cls:ConduitAuditor(8m:emitProgress,formatNegotiated,formatUsbTier,resolveTheoreticalMbs,classifyConduit,makeRow,collectClusterRows,renderConduitTable)
 - ConduitProber.py | 22.4K 571L | ✓test; cls:ConduitProber(11m:sshCmd,inspectUsbAncestry,probeLocalUsbHubs,resolveRoceEndpoint,measureBlockReadMbs,probeLocalNics,probeLocalStorage,measureGatewayRttMs,+3)
@@ -134,9 +134,9 @@ Scope: agent | Listed Files: 359 (1.40M)
 - ServiceProbe.py | 8.5K 223L | ✓test; cls:ServiceProbe(6m:fromProviderSpec,resolveLogPath,resolvePidPath,status,isRunning,logs)
 - VllmPuller.py | 22.9K 613L | ✓test; cls:_UnixDockerConnection(1m),_CrossHostAuthRedirect(1m),+1
 
-## agent/lib/python/mxy/agent/taxonomy (4 files, 42.1K)
+## agent/lib/python/mxy/agent/taxonomy (4 files, 42.3K)
 - __init__.py | 234B 7L
-- ClusterPlanner.py | 10.7K 299L | ✓test; cls:ClusterPlanner(3m:isSparkGb10,reconcileProfile,updateCluster)
+- ClusterPlanner.py | 10.9K 305L | ✓test; cls:ClusterPlanner(3m:isSparkGb10,reconcileProfile,updateCluster)
 - DocCompiler.py | 18.5K 438L | ✓test; cls:DocCompiler(5m:normalizeLists,parseAst,toHtml,compileFile,compileCatalog)
 - ServiceCatalog.py | 12.6K 342L | ✓test; cls:ServiceCatalog(7m:rootDir,loadStructure,subpath,validate,destructure,backupFile,saveFile)
 
@@ -146,11 +146,11 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/services/acoustic-runners (1 files, 252B)
 - Makefile | 252B 9L
 
-## agent/services/acoustic-runners/stableaudio (4 files, 2.4K)
-- docker-compose.amd.yml | 237B 9L
+## agent/services/acoustic-runners/stableaudio (4 files, 2.7K)
+- docker-compose.amd.yml | 279B 9L
 - docker-compose.nvidia.yml | 199B 9L
 - docker-compose.yml | 713B 24L
-- Makefile | 1.3K 31L
+- Makefile | 1.5K 35L
 
 ## agent/services/browsers (2 files, 1.5K)
 - index.md | 1.2K 35L
@@ -256,11 +256,11 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/services/diffusion-runners (1 files, 254B)
 - Makefile | 254B 9L
 
-## agent/services/diffusion-runners/comfyui (4 files, 3.2K)
-- docker-compose.amd.yml | 234B 9L
+## agent/services/diffusion-runners/comfyui (4 files, 3.5K)
+- docker-compose.amd.yml | 276B 9L
 - docker-compose.nvidia.yml | 196B 9L
 - docker-compose.yml | 1.3K 30L
-- Makefile | 1.5K 34L
+- Makefile | 1.7K 38L
 
 ## agent/services/events (2 files, 334B)
 - index.md | 94B 12L
@@ -307,7 +307,7 @@ Scope: agent | Listed Files: 359 (1.40M)
 - Makefile | 200B 7L
 
 ## agent/services/forwarders/fluentbit (4 files, 4.4K)
-- docker-compose.yml | 960B 27L
+- docker-compose.yml | 947B 27L
 - fluent-bit.conf | 2.0K 54L
 - index.md | 347B 9L
 - Makefile | 1.1K 27L
@@ -412,10 +412,10 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/services/loggers/signoz (1 files, 1.4K)
 - index.md | 1.4K 25L
 
-## agent/services/loggers/victorialogs (3 files, 3.5K)
+## agent/services/loggers/victorialogs (3 files, 4.2K)
 - docker-compose.yml | 859B 28L
 - index.md | 1.5K 28L
-- Makefile | 1.2K 26L
+- Makefile | 1.9K 40L
 
 ## agent/services/networks (1 files, 1.4K)
 - index.md | 1.4K 27L
@@ -440,10 +440,10 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/services/proxies/helicone (1 files, 1.4K)
 - index.md | 1.4K 26L
 
-## agent/services/proxies/litellm (7 files, 35.6K)
+## agent/services/proxies/litellm (7 files, 35.8K)
 - .gitignore | 13B 1L
 - config.yaml | 6.1K 198L
-- docker-compose.yml | 1.8K 45L
+- docker-compose.yml | 2.0K 48L
 - index.md | 1.7K 31L
 - Makefile | 2.9K 58L
 - utterances-agents.yaml | 9.7K 222L
@@ -513,11 +513,11 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/services/runners/msty (1 files, 888B)
 - index.md | 888B 19L
 
-## agent/services/runners/ollama (5 files, 26.7K)
+## agent/services/runners/ollama (5 files, 27.1K)
 - .gitignore | 11B 3L
 - index.md | 1.2K 22L
 - install.sh | 6.3K 180L
-- Makefile | 7.8K 165L
+- Makefile | 8.3K 176L
 - pull_models.py | 11.2K 331L | cli; fn:buildParser,loadRunnerConfig,resolveProbeEndpoint,+7
 
 ## agent/services/runners/textgenwebui (1 files, 980B)
@@ -681,19 +681,19 @@ Scope: agent | Listed Files: 359 (1.40M)
 ## agent/tests/javascript (1 files, 11.3K)
 - TestOpenclawRouting.test.mjs | 11.3K 328L
 
-## agent/tests/python/mxy/agent/core (9 files, 136.0K)
+## agent/tests/python/mxy/agent/core (9 files, 136.6K)
 - TestAgentCli.py | 12.0K 301L | cli; cls:_FakeHarnessSvc(6m),_FakeComparator(3m),+1
 - TestClusterRepoPlan.py | 8.2K 184L | cli; cls:TestClusterRepoPlan(11m)
 - TestClusterSyncer.py | 21.2K 535L | cli; cls:TestClusterSyncer(16m)
 - TestEnvInstantiator.py | 20.0K 437L | cli; cls:TestEnvInstantiator(12m)
-- TestFarmEnvBootstrapper.py | 9.5K 238L | cli; cls:TestFarmEnvBootstrapper(9m)
+- TestFarmEnvBootstrapper.py | 10.1K 248L | cli; cls:TestFarmEnvBootstrapper(10m)
 - TestHostPaths.py | 12.6K 308L | cli; cls:TestHostPaths(16m)
 - TestNodeOrchestrator.py | 25.9K 603L | cli; cls:TestNodeOrchestrator(13m)
 - TestRunnerEnvSeeder.py | 14.9K 317L | cli; cls:TestRunnerEnvSeeder(10m)
 - TestSecretStore.py | 11.7K 273L | cli; cls:TestSecretStore(11m)
 
-## agent/tests/python/mxy/agent/hardware (7 files, 54.1K)
-- TestClawDiskManager.py | 10.4K 253L | cli; cls:_FakeRunner(0m),TestClawDiskManager(10m)
+## agent/tests/python/mxy/agent/hardware (7 files, 54.2K)
+- TestClawDiskManager.py | 10.4K 254L | cli; cls:_FakeRunner(0m),TestClawDiskManager(10m)
 - TestComputeNode.py | 6.7K 183L | cli; cls:TestComputeNode(6m)
 - TestConduitAuditor.py | 7.3K 179L | cli; cls:_FakeProber(3m),TestConduitAuditor(8m)
 - TestConduitProber.py | 12.0K 282L | cli; cls:_FakeProc(1m),_FakeResponse(1m),+1
@@ -709,7 +709,7 @@ Scope: agent | Listed Files: 359 (1.40M)
 - TestServiceProbe.py | 13.7K 345L | cli; cls:TestServiceProbe(11m)
 - TestVllmPuller.py | 8.5K 187L | cli; cls:TestVllmPuller(10m)
 
-## agent/tests/python/mxy/agent/taxonomy (3 files, 29.5K)
-- TestClusterPlanner.py | 14.0K 353L | cli; cls:TestClusterPlanner(8m)
+## agent/tests/python/mxy/agent/taxonomy (3 files, 31.2K)
+- TestClusterPlanner.py | 15.7K 396L | cli; cls:TestClusterPlanner(9m)
 - TestDocCompiler.py | 7.7K 190L | cli; cls:TestDocCompiler(7m)
 - TestServiceCatalog.py | 7.8K 185L | cli; cls:TestServiceCatalog(8m)

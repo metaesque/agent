@@ -188,7 +188,13 @@ class ClusterPlanner:
 
         if not prov_uid:
             if svc_key == "sandbox":
-                prov_uid = "docker-dood" if n_os == "Darwin" else "gvisor"
+                is_3e = str(raw_tier).strip().upper() == "3E"
+                has_runsc = bool(hw.get("runsc_available"))
+                prov_uid = (
+                    "gvisor"
+                    if (n_os == "Linux" and (is_3e or has_runsc))
+                    else "docker-dood"
+                )
             elif (
                 svc_key == "runner"
                 and "compute" in n_planes

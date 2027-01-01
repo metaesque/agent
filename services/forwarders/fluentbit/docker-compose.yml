@@ -13,11 +13,11 @@ services:
       - ${METACLAW_ROOT:-/home/operator/repo}:/metaclaw:ro
       - ${AGENT_STATE_DIR:-/home/operator/state/agent}:/state/agent:ro
     healthcheck:
-      test: ["CMD-SHELL", "grep -qa fluent-bit /proc/1/cmdline || exit 1"]
+      test: ["CMD", "/fluent-bit/bin/fluent-bit", "--version"]
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 5s
     networks:
       - openclaw-archive
 

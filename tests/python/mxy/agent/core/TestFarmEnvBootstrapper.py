@@ -89,13 +89,14 @@ class TestFarmEnvBootstrapper(unittest.TestCase):
         self.assertFalse("make -C" in script)
 
     def test_buildRemoteScript_apply(self) -> None:
-        """Install uv, back up ~/.bashrc, rewrite init.sh, and run make env."""
+        """Install uv, back up ~/.bashrc, rewrite init.sh, and run headless check."""
         script = core.FarmEnvBootstrapper.buildRemoteScript("spark1", apply=True)
         self.assertTrue("astral.sh/uv/install.sh" in script)
         self.assertTrue('cp -p "$RC" "$BAK"' in script)
         self.assertTrue("config/init.sh" in script)
         self.assertTrue('make -C "$METAXY_ROOT" install-env' in script)
-        self.assertTrue('make -C "$METAXY_ROOT" check-env' in script)
+        self.assertTrue("install_workspace_env.py" in script)
+        self.assertTrue("--no-node-check" in script)
         self.assertTrue('mv "$TMP_RC" "$RC"' in script)
 
     def test_buildRemoteScript_legacy(self) -> None:

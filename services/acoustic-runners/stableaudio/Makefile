@@ -7,6 +7,10 @@ FRAMEWORK_ROOT := $(abspath $(FRAMEWORK_ROOT_REL))
 
 include $(FRAMEWORK_ROOT)/services/.Makefile.service
 
+HOST_VIDEO_GID := $(or $(shell getent group video 2>/dev/null | cut -d: -f3),44)
+HOST_RENDER_GID := $(or $(shell getent group render 2>/dev/null | cut -d: -f3),$(HOST_VIDEO_GID))
+export HOST_VIDEO_GID HOST_RENDER_GID
+
 ifneq ($(strip $(STABLEAUDIO_COMPOSE_FILE)),)
 COMPOSE_FILE := $(STABLEAUDIO_COMPOSE_FILE)
 export COMPOSE_FILE

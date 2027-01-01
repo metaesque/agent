@@ -222,7 +222,7 @@ class TestClawDiskManager(unittest.TestCase):
             self.assertTrue(["sudo", "exportfs", "-ra"] in fake.commands)
 
     def test_flow_setupNode(self) -> None:
-        """Run end-to-end node setup with /32 exports, hard AutoFS, and no 0777."""
+        """Run end-to-end node setup pre-creating shared dir without chmod 0777."""
         payload = json.dumps(
             {"blockdevices": [{"name": "sda1", "uuid": "ABCD-1234"}]}
         )
@@ -245,6 +245,7 @@ class TestClawDiskManager(unittest.TestCase):
                 any("hard,noatime,timeo=150,retrans=3" in ln for ln in res["autofs"])
             )
             flat = [" ".join(c) for c in fake.commands]
+            self.assertTrue("sudo mkdir -p /home/metaclaw/shared" in flat)
             self.assertFalse(any("0777" in c for c in flat))
             self.assertFalse(any("chown -R" in c for c in flat))
 

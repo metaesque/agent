@@ -1,9 +1,9 @@
 services:
   comfyui-diffusion-runner:
-    # Grants unprivileged ROCm/KFD and DRI GPU access via host render/video groups
+    # Grants unprivileged ROCm/KFD and DRI GPU access via host numeric render/video GIDs
     group_add:
-      - render
-      - video
+      - "${HOST_RENDER_GID:-44}"
+      - "${HOST_VIDEO_GID:-44}"
     devices:
       - "/dev/kfd:/dev/kfd"
       - "/dev/dri:/dev/dri"
