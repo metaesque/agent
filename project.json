@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "agent",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "tag_prefix": "agent-v",
   "changelog": "agent/docs/CHANGELOG.md",
   "lockstep_group": "",

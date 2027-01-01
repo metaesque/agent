@@ -262,6 +262,19 @@ so AI collaborators can pinpoint exact class files before requesting source.
   - async discoverStrips(self, devices: Mapping[str, Any]) -> Dict[str, Any] - Resolve Kasa strips via ARP cache, static IP, broadcast, and sweep.
   - async exportMetrics(self) -> List[str] - Poll Kasa HS300 strips on control plane and emit Influx power lines.
 
+### agent/lib/python/mxy/agent/services/DiaryRouteGuard.py (227 lines, 7,960 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestDiaryRouteGuard.py))
+
+- Summary: Fail-closed local-farm LiteLLM proxy route guard for private diary sessions.
+- WMC Imports: mxy.agent (core)
+- Class DiaryRouteGuard - Resolves local-farm litellm-proxy routes and blocks cloud endpoints/models.
+  - __init__(self, agent_root: Optional[str | Path] = None, *, environ: Optional[Mapping[str, str]] = None) -> None - Bind zero-CWD HostPaths anchor and optional environment mapping.
+  - isLocalHost(cls, host: str) -> bool - Return True strictly for loopback, RFC1918 LAN, or Tailscale hosts.
+  - isCloudModel(cls, model: str) -> bool - Return True when model slug maps to a hosted cloud LLM provider.
+  - validateEndpoint(cls, url: str, *, allow_cloud: bool = False) -> Dict[str, Any] - Validate proxy URL and fail closed on non-LAN destinations.
+  - validateModel(cls, model: str, *, allow_cloud: bool = False) -> Dict[str, Any] - Validate model route and fail closed on cloud upstream prefixes.
+  - resolveLocalProxyUrl(self, explicit_url: Optional[str] = None, *, allow_cloud: bool = False) -> str - Resolve local-farm litellm-proxy /v1 URL via HostPaths and validate.
+  - guardRoute(self, model: str, *, explicit_url: Optional[str] = None, allow_cloud: bool = False) -> Dict[str, Any] - Resolve and validate both local proxy URL and model route atomically.
+
 ### agent/lib/python/mxy/agent/services/GatewayConfigPatcher.py (606 lines, 23,621 bytes | Test: OK (agent/tests/python/mxy/agent/services/TestGatewayConfigPatcher.py))
 
 - Summary: Zero-CWD OpenClaw gateway config, plugin, and scratch state patcher.

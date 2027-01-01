@@ -1,5 +1,5 @@
 # WORKSPACE INVENTORY: projects
-Scope: agent | Listed Files: 362 (1.47M)
+Scope: agent | Listed Files: 364 (1.48M)
 
 ## agent (6 files, 41.7K)
 - .gitignore | 775B 59L
@@ -49,7 +49,7 @@ Scope: agent | Listed Files: 362 (1.47M)
 ## agent/bin/demos (1 files, 5.9K)
 - competitor_research.py | 5.9K 141L | cli; fn:demo_searcher,demo_fetcher,demo_browser
 
-## agent/docs (10 files, 146.9K)
+## agent/docs (10 files, 148.3K)
 - AGENTS.md | 4.8K 71L
 - AUDIT_ARGON_P0.md | 7.7K 119L
 - CHANGELOG.md | 15.1K 323L
@@ -58,7 +58,7 @@ Scope: agent | Listed Files: 362 (1.47M)
 - DECISIONS.md | 20.7K 357L
 - DESIGN.md | 13.5K 204L
 - IMPLEMENTATION.md | 13.2K 226L
-- INTERFACE.md | 55.0K 412L
+- INTERFACE.md | 56.4K 425L
 - Makefile | 260B 12L
 
 ## agent/features (2 files, 4.1K)
@@ -125,8 +125,9 @@ Scope: agent | Listed Files: 362 (1.47M)
 - HardwareRegistry.py | 5.7K 154L | ✓test; cls:HardwareRegistry(7m:hardwareDir,loadRaw,saveDevice,buildDevice,loadDevices,findNode,mapProfileNodes)
 - KasaTelemetry.py | 12.2K 303L | ✓test; cls:_FallbackDeviceType(0m),_FallbackModule(0m),+2
 
-## agent/lib/python/mxy/agent/services (8 files, 141.0K)
-- __init__.py | 274B 7L
+## agent/lib/python/mxy/agent/services (9 files, 148.8K)
+- __init__.py | 281B 7L
+- DiaryRouteGuard.py | 7.8K 227L | ✓test; cls:DiaryRouteGuard(6m:isLocalHost,isCloudModel,validateEndpoint,validateModel,resolveLocalProxyUrl,guardRoute)
 - GatewayConfigPatcher.py | 23.1K 606L | ✓test; cls:GatewayConfigPatcher(9m:resolveAgentTools,resolveGatewayToken,loadRuntimeSettings,resolveRoutingProfile,provisionPlugin,applyBaselineConfig,discoverAgents,scrubLegacyPluginPaths,+1)
 - GuiLauncher.py | 13.1K 338L | ✓test; cls:GuiLauncher(5m:isLoopbackOpen,resolveTarget,resolveToken,ensureTunnel,launch)
 - HarnessComparator.py | 27.5K 695L | ✓test; cls:HarnessComparator(9m:evalsRoot,listCases,loadCase,parseContenderSpec,stageSandbox,evaluateClone,runComparison,formatComparisonTable,+1)
@@ -703,7 +704,8 @@ Scope: agent | Listed Files: 362 (1.47M)
 - TestHardwareRegistry.py | 6.8K 144L | cli; cls:TestHardwareRegistry(7m)
 - TestKasaTelemetry.py | 8.3K 233L | cli; cls:_FakeEnergy(0m),_FakePlug(0m),+5
 
-## agent/tests/python/mxy/agent/services (7 files, 97.2K)
+## agent/tests/python/mxy/agent/services (8 files, 101.6K)
+- TestDiaryRouteGuard.py | 4.4K 106L | cli; cls:TestDiaryRouteGuard(5m)
 - TestGatewayConfigPatcher.py | 15.0K 348L | cli; cls:TestGatewayConfigPatcher(11m)
 - TestGuiLauncher.py | 10.5K 261L | cli; cls:TestGuiLauncher(6m)
 - TestHarnessComparator.py | 14.8K 346L | cli; cls:_FakeEvalHarnessService(2m),TestHarnessComparator(7m)
