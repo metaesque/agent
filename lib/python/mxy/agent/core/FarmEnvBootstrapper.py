@@ -155,21 +155,25 @@ class FarmEnvBootstrapper:
         start_q = shlex.quote(cls.BLOCK_START)
         end_q = shlex.quote(cls.BLOCK_END)
         leg_q = shlex.quote(cls.LEGACY_PATTERN)
+        env_q = shlex.quote("config/shell/metaxy_env.sh")
+        auto_q = shlex.quote("export MXY_AUTO_ACTIVATE=1")
         if not apply:
             return (
                 'RC="$HOME/.bashrc"; BAK="$HOME/.bashrc.pre-mxy"; '
                 'if [ -f "$BAK" ]; then BAK_ST="exists"; '
                 'elif [ -f "$RC" ]; then BAK_ST="would_bak"; '
                 'else BAK_ST="none"; fi; '
-                f'if [ -f "$RC" ] && grep -Fq {leg_q} "$RC"; then '
+                f'if [ -f "$RC" ] && (grep -Fq {leg_q} "$RC" '
+                f'|| grep -Fq {env_q} "$RC"); then '
                 'RC_ST="has_legacy"; '
-                f'elif [ -f "$RC" ] && grep -Fq {start_q} "$RC"; then '
+                f'elif [ -f "$RC" ] && grep -Fq {start_q} "$RC" '
+                f'&& grep -Fq {auto_q} "$RC"; then '
                 'RC_ST="managed"; else RC_ST="needs_init"; fi'
             )
         awk_prog = (
             f"/{cls.BLOCK_START}/{{skip=1;next}} "
             f"/{cls.BLOCK_END}/{{skip=0;next}} "
-            "index($0, leg)>0{next} !skip{print}"
+            "index($0, leg)>0 || index($0, lenv)>0{next} !skip{print}"
         )
         return (
             'RC="$HOME/.bashrc"; BAK="$HOME/.bashrc.pre-mxy"; '
@@ -178,10 +182,12 @@ class FarmEnvBootstrapper:
             '|| BAK_ST="bak_err"; else BAK_ST="none"; fi; '
             'TMP_RC="${RC}.mxy.tmp.$$"; '
             'if [ -f "$RC" ]; then '
-            f'awk -v leg={leg_q} {shlex.quote(awk_prog)} "$RC" > "$TMP_RC"; '
+            f"awk -v leg={leg_q} -v lenv={env_q} "
+            f'{shlex.quote(awk_prog)} "$RC" > "$TMP_RC"; '
             'else : > "$TMP_RC"; fi; '
             'if [ -s "$TMP_RC" ]; then printf "\\n" >> "$TMP_RC"; fi; '
             f"printf '%s\\nexport METAXY_ROOT=\"%s\"\\n"
+            "export MXY_AUTO_ACTIVATE=1\\n"
             '[ -f "$METAXY_ROOT/config/init.sh" ] && '
             '. "$METAXY_ROOT/config/init.sh"\\n%s\\n\' '
             f'{start_q} "$METAXY_ROOT" {end_q} >> "$TMP_RC" && '

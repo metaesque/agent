@@ -98,6 +98,15 @@ class TestFarmEnvBootstrapper(unittest.TestCase):
         self.assertTrue('make -C "$METAXY_ROOT" check-env' in script)
         self.assertTrue('mv "$TMP_RC" "$RC"' in script)
 
+    def test_buildRemoteScript_legacy(self) -> None:
+        """Export MXY_AUTO_ACTIVATE=1 and strip legacy metaxy_env.sh lines."""
+        dry_s = core.FarmEnvBootstrapper.buildRemoteScript("control", False)
+        apply_s = core.FarmEnvBootstrapper.buildRemoteScript("control", True)
+        self.assertTrue("config/shell/metaxy_env.sh" in dry_s)
+        self.assertTrue("export MXY_AUTO_ACTIVATE=1" in dry_s)
+        self.assertTrue("config/shell/metaxy_env.sh" in apply_s)
+        self.assertTrue("export MXY_AUTO_ACTIVATE=1" in apply_s)
+
     def test_parseTelemetry(self) -> None:
         """Extract MXY_BOOT structured fields while ignoring prior log lines."""
         raw = (
